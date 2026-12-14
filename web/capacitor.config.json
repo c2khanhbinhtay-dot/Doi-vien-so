@@ -1,0 +1,7 @@
+{
+  "appId": "vn.edu.thcs1dabac.doivienso",
+  "appName": "Đội viên số",
+  "webDir": "dist",
+  "android": { "allowMixedContent": false },
+  "server": { "androidScheme": "https" }
+}

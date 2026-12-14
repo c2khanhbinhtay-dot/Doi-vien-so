@@ -1,0 +1,22 @@
+@import '@fontsource/be-vietnam-pro/400.css';
+@import '@fontsource/be-vietnam-pro/500.css';
+@import '@fontsource/be-vietnam-pro/600.css';
+@import '@fontsource/be-vietnam-pro/700.css';
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #root { height: 100%; }
+:root { --c-navy: 23 63 112; --c-red: 201 39 53; --c-gold: 244 197 66; --c-sky: 234 241 248; --c-green: 24 132 93; }
+html { font-size: 16px; }
+html.fs-sm { font-size: 14.5px; } html.fs-lg { font-size: 17.5px; } html.fs-xl { font-size: 19px; }
+body { @apply bg-slate-50 text-slate-800 antialiased; -webkit-tap-highlight-color: transparent; }
+input, select, textarea { @apply rounded-lg border border-slate-300 bg-white px-3 py-2 text-[15px] outline-none focus:border-doi-navy focus:ring-2 focus:ring-doi-navy/15; }
+input[type=checkbox], input[type=radio] { @apply h-4 w-4 p-0 accent-doi-navy; }
+label.fld { @apply flex flex-col gap-1 text-sm font-medium text-slate-600; }
+.tbl { @apply w-full text-sm; }
+.tbl th { @apply bg-doi-sky px-2 py-2 text-left font-semibold text-doi-navy whitespace-nowrap; }
+.tbl td { @apply border-b border-slate-100 px-2 py-2 align-top; }
+.tbl tr:hover td { @apply bg-slate-50; }
+.num { @apply text-right tabular-nums; }
+.safe-b { padding-bottom: env(safe-area-inset-bottom); }

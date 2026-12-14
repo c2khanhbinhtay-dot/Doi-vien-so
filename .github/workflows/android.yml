@@ -1,0 +1,29 @@
+# Tự đóng gói file APK Android mỗi khi đẩy mã lên GitHub (hoặc bấm "Run workflow").
+name: Dong goi Android (APK)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: web/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Cài thư viện và build giao diện
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          npx cap sync android
+      - name: Đóng gói APK
+        working-directory: web/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          mkdir -p ../../out && cp app/build/outputs/apk/debug/app-debug.apk ../../out/DoiVienSo.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: DoiVienSo-Android-APK, path: out/DoiVienSo.apk }

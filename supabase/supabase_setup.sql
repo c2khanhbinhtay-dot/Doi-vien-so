@@ -1,0 +1,639 @@
+-- =====================================================================
+--  ĐỘI VIÊN SỐ – LIÊN ĐỘI TRƯỜNG THCS 1 ĐÁ BẠC
+--  Cơ sở dữ liệu Supabase/PostgreSQL: bảng, ràng buộc, phân quyền (RLS),
+--  trigger tính điểm phía máy chủ, khóa tuần, nhật ký.
+--  Cách dùng: Supabase › SQL Editor › dán toàn bộ file › Run (chạy 1 lần).
+-- =====================================================================
+SET TIME ZONE 'Asia/Ho_Chi_Minh';
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- ---------------------------------------------------------------- BẢNG
+CREATE TABLE IF NOT EXISTS school_years (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name VARCHAR(20) NOT NULL UNIQUE,
+  start_date DATE NOT NULL, end_date DATE NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  CHECK (start_date < end_date)
+);
+
+CREATE TABLE IF NOT EXISTS weeks (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  school_year_id UUID NOT NULL REFERENCES school_years(id),
+  week_number SMALLINT NOT NULL,
+  start_date DATE NOT NULL, end_date DATE NOT NULL,
+  locked BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (school_year_id, week_number), CHECK (start_date <= end_date)
+);
+
+CREATE TABLE IF NOT EXISTS profiles (
+  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  full_name VARCHAR(150) NOT NULL,
+  username VARCHAR(100) UNIQUE NOT NULL,
+  phone VARCHAR(20),
+  status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','active','disabled')),
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS user_roles (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  role VARCHAR(20) NOT NULL CHECK (role IN ('admin','ldt','gvcn','gvbm','codo','bcs')),
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (user_id, role)
+);
+
+CREATE TABLE IF NOT EXISTS classes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  school_year_id UUID NOT NULL REFERENCES school_years(id),
+  class_name VARCHAR(20) NOT NULL,
+  grade SMALLINT NOT NULL CHECK (grade BETWEEN 6 AND 9),
+  homeroom_teacher_id UUID REFERENCES profiles(id),
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (school_year_id, class_name)
+);
+
+CREATE TABLE IF NOT EXISTS students (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  class_id UUID NOT NULL REFERENCES classes(id),
+  full_name VARCHAR(150) NOT NULL,
+  code VARCHAR(30), gender VARCHAR(10),
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS subjects (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  subject_name VARCHAR(100) NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS class_assignments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  class_id UUID NOT NULL REFERENCES classes(id),
+  assignment_type VARCHAR(20) NOT NULL CHECK (assignment_type IN ('gvcn','gvbm','codo','bcs')),
+  weekday SMALLINT CHECK (weekday BETWEEN 1 AND 7),
+  session VARCHAR(10) CHECK (session IN ('sang','chieu')),
+  valid_from DATE NOT NULL, valid_to DATE,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  CHECK (valid_to IS NULL OR valid_to >= valid_from)
+);
+
+CREATE TABLE IF NOT EXISTS timetables (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  class_id UUID NOT NULL REFERENCES classes(id),
+  teacher_id UUID NOT NULL REFERENCES profiles(id),
+  subject_id UUID NOT NULL REFERENCES subjects(id),
+  weekday SMALLINT NOT NULL CHECK (weekday BETWEEN 1 AND 7),
+  session VARCHAR(10) NOT NULL DEFAULT 'sang' CHECK (session IN ('sang','chieu')),
+  period_number SMALLINT NOT NULL CHECK (period_number BETWEEN 1 AND 10),
+  effective_from DATE NOT NULL, effective_to DATE,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS criteria_groups (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  code VARCHAR(30) UNIQUE NOT NULL,
+  name VARCHAR(150) NOT NULL,
+  sort_order SMALLINT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS criteria (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  group_id UUID NOT NULL REFERENCES criteria_groups(id),
+  code VARCHAR(40) UNIQUE NOT NULL,
+  name VARCHAR(250) NOT NULL,
+  calculation_type VARCHAR(30) NOT NULL CHECK (calculation_type IN ('per_student','per_occurrence','per_session','per_item','fixed','range','stepped','multiplier','manual')),
+  deduction_rate NUMERIC(8,2) NOT NULL DEFAULT 0,
+  min_deduction NUMERIC(8,2), max_deduction NUMERIC(8,2),
+  unit VARCHAR(40),
+  max_per_session NUMERIC(8,2),
+  requires_evidence BOOLEAN NOT NULL DEFAULT FALSE,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  effective_from DATE NOT NULL, effective_to DATE,
+  note TEXT,
+  source VARCHAR(20) NOT NULL DEFAULT 'QC_NENEP' CHECK (source IN ('QC_NENEP','TDTH_GHI','TDTH_TRU_TIET','TDTH_PHOI_HOP')),
+  gvbm_can_record BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS lesson_records (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  class_id UUID NOT NULL REFERENCES classes(id),
+  teacher_id UUID NOT NULL REFERENCES profiles(id),
+  subject_id UUID NOT NULL REFERENCES subjects(id),
+  timetable_id UUID REFERENCES timetables(id),
+  lesson_date DATE NOT NULL,
+  session VARCHAR(10) NOT NULL DEFAULT 'sang' CHECK (session IN ('sang','chieu')),
+  period_number SMALLINT NOT NULL,
+  score NUMERIC(4,2) NOT NULL DEFAULT 0 CHECK (score >= 0 AND score <= 10),
+  status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','graded','cancelled','not_held')),
+  is_counted BOOLEAN NOT NULL DEFAULT FALSE,
+  strengths TEXT, weaknesses TEXT, recommendation TEXT,
+  submitted_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  -- Tiết chưa chấm: lưu 0, KHÔNG tính mẫu số; chấm 0 điểm: tính mẫu số
+  CHECK ((status = 'pending' AND score = 0 AND is_counted = FALSE)
+      OR (status = 'graded' AND is_counted = TRUE)
+      OR (status IN ('cancelled','not_held') AND is_counted = FALSE AND score = 0)),
+  UNIQUE (class_id, lesson_date, session, period_number)
+);
+
+CREATE TABLE IF NOT EXISTS discipline_records (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  class_id UUID NOT NULL REFERENCES classes(id),
+  student_id UUID REFERENCES students(id),
+  criterion_id UUID NOT NULL REFERENCES criteria(id),
+  recorded_by UUID NOT NULL REFERENCES profiles(id),
+  occurrence_date DATE NOT NULL,
+  session VARCHAR(10) NOT NULL CHECK (session IN ('sang','chieu')),
+  quantity NUMERIC(8,2) NOT NULL DEFAULT 1 CHECK (quantity > 0),
+  chosen_value NUMERIC(8,2),
+  base_record_id UUID REFERENCES discipline_records(id),
+  unit_deduction NUMERIC(8,2) NOT NULL DEFAULT 0,       -- mức trừ áp dụng tại thời điểm ghi
+  total_deduction NUMERIC(10,4) NOT NULL DEFAULT 0 CHECK (total_deduction >= 0),
+  description TEXT,
+  source VARCHAR(10) NOT NULL DEFAULT 'codo' CHECK (source IN ('codo','gvbm','admin')),
+  lesson_record_id UUID REFERENCES lesson_records(id),
+  status VARCHAR(20) NOT NULL DEFAULT 'submitted' CHECK (status IN ('draft','submitted','under_review','disputed','approved','rejected','locked')),
+  reviewed_by UUID REFERENCES profiles(id), reviewed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS inspections (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  class_id UUID NOT NULL REFERENCES classes(id),
+  inspect_date DATE NOT NULL,
+  session VARCHAR(10) NOT NULL CHECK (session IN ('sang','chieu')),
+  inspector_id UUID NOT NULL REFERENCES profiles(id),
+  violation_count INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS appeals (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  record_type VARCHAR(20) NOT NULL CHECK (record_type IN ('discipline','lesson')),
+  record_id UUID NOT NULL,
+  class_id UUID NOT NULL REFERENCES classes(id),
+  submitted_by UUID NOT NULL REFERENCES profiles(id),
+  reason TEXT NOT NULL CHECK (length(reason) >= 10),
+  proposed_score NUMERIC(4,2) CHECK (proposed_score IS NULL OR proposed_score BETWEEN 0 AND 10),
+  status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','rejected')),
+  resolution TEXT,
+  resolved_by UUID REFERENCES profiles(id), resolved_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS evidence (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  record_type VARCHAR(30) NOT NULL,
+  record_id UUID NOT NULL,
+  file_path TEXT NOT NULL,
+  uploaded_by UUID NOT NULL REFERENCES profiles(id),
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS self_reports (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  class_id UUID NOT NULL REFERENCES classes(id),
+  report_date DATE NOT NULL,
+  report_type VARCHAR(20) NOT NULL CHECK (report_type IN ('nenep','vesinh','trucnhat','hoatdong','dexuat')),
+  content TEXT NOT NULL,
+  self_score NUMERIC(8,2),
+  created_by UUID NOT NULL REFERENCES profiles(id),
+  status VARCHAR(20) NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted','seen')),
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS weekly_reports (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  week_id UUID NOT NULL UNIQUE REFERENCES weeks(id),
+  draft JSONB, content JSONB,
+  status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','edited','approved')),
+  created_by UUID REFERENCES profiles(id),
+  approved_by UUID REFERENCES profiles(id), approved_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS plans (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  title VARCHAR(250) NOT NULL,
+  start_date DATE NOT NULL, end_date DATE,
+  content TEXT, owner_name VARCHAR(150),
+  progress SMALLINT NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
+  created_by UUID REFERENCES profiles(id),
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS contributions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  content TEXT NOT NULL, category VARCHAR(50) NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'new' CHECK (status IN ('new','processing','done')),
+  response TEXT,
+  created_by UUID NOT NULL REFERENCES profiles(id),
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  title VARCHAR(250) NOT NULL, body TEXT,
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scoring_configs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  config_key VARCHAR(80) NOT NULL,
+  config_value JSONB NOT NULL,
+  effective_from DATE NOT NULL, effective_to DATE,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS score_summaries (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  class_id UUID NOT NULL REFERENCES classes(id),
+  period_type VARCHAR(10) NOT NULL CHECK (period_type IN ('day','week','month')),
+  period_start DATE NOT NULL, period_end DATE NOT NULL,
+  discipline_total NUMERIC(12,4) DEFAULT 0,
+  nenep_score NUMERIC(12,4),
+  lesson_score_sum NUMERIC(12,4) DEFAULT 0,
+  lesson_count INTEGER DEFAULT 0,
+  lesson_average NUMERIC(8,4), tdth_score NUMERIC(8,4), total_score NUMERIC(12,4),
+  missing_lesson_count INTEGER DEFAULT 0,
+  ranking INTEGER,
+  status VARCHAR(20) DEFAULT 'draft',
+  calculated_at TIMESTAMPTZ DEFAULT NOW(),
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (class_id, period_type, period_start, period_end)
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID,
+  action VARCHAR(20) NOT NULL,
+  table_name VARCHAR(100) NOT NULL,
+  record_id UUID,
+  old_data JSONB, new_data JSONB,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS ix_disc_class_date ON discipline_records (class_id, occurrence_date);
+CREATE INDEX IF NOT EXISTS ix_disc_date_status ON discipline_records (occurrence_date, status);
+CREATE INDEX IF NOT EXISTS ix_lesson_class_date ON lesson_records (class_id, lesson_date);
+CREATE INDEX IF NOT EXISTS ix_lesson_teacher_date ON lesson_records (teacher_id, lesson_date);
+CREATE INDEX IF NOT EXISTS ix_assign_user ON class_assignments (user_id);
+CREATE INDEX IF NOT EXISTS ix_notif_user ON notifications (user_id, is_read);
+CREATE INDEX IF NOT EXISTS ix_audit_created ON audit_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS ix_appeal_record ON appeals (record_id);
+CREATE INDEX IF NOT EXISTS ix_evidence_record ON evidence (record_id);
+
+-- ---------------------------------------------------------------- HÀM PHÂN QUYỀN
+CREATE OR REPLACE FUNCTION is_active_user() RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM profiles WHERE id = auth.uid() AND status = 'active');
+$$;
+CREATE OR REPLACE FUNCTION has_role(r TEXT) RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT is_active_user() AND EXISTS (SELECT 1 FROM user_roles WHERE user_id = auth.uid() AND role = r);
+$$;
+CREATE OR REPLACE FUNCTION is_admin() RETURNS BOOLEAN LANGUAGE sql STABLE AS $$ SELECT has_role('admin'); $$;
+CREATE OR REPLACE FUNCTION is_staff() RETURNS BOOLEAN LANGUAGE sql STABLE AS $$ SELECT has_role('admin') OR has_role('ldt'); $$;
+
+-- Các lớp người dùng được phân công (theo loại), còn hiệu lực hôm nay
+CREATE OR REPLACE FUNCTION my_class_ids(types TEXT[]) RETURNS SETOF UUID LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT class_id FROM class_assignments
+   WHERE user_id = auth.uid() AND assignment_type = ANY(types)
+     AND valid_from <= CURRENT_DATE AND (valid_to IS NULL OR valid_to >= CURRENT_DATE)
+     AND is_active_user()
+  UNION
+  SELECT id FROM classes WHERE 'gvcn' = ANY(types) AND homeroom_teacher_id = auth.uid() AND is_active_user();
+$$;
+CREATE OR REPLACE FUNCTION teaches_class(cid UUID) RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT is_active_user() AND (
+    EXISTS (SELECT 1 FROM timetables WHERE teacher_id = auth.uid() AND class_id = cid AND (effective_to IS NULL OR effective_to >= CURRENT_DATE - 60))
+    OR cid IN (SELECT my_class_ids(ARRAY['gvbm'])));
+$$;
+CREATE OR REPLACE FUNCTION can_see_class(cid UUID) RETURNS BOOLEAN LANGUAGE sql STABLE AS $$
+  SELECT is_staff() OR cid IN (SELECT my_class_ids(ARRAY['gvcn','bcs','codo'])) OR teaches_class(cid);
+$$;
+CREATE OR REPLACE FUNCTION week_locked(d DATE) RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM weeks WHERE locked AND d BETWEEN start_date AND end_date);
+$$;
+
+-- ---------------------------------------------------------------- TRIGGER NGHIỆP VỤ
+-- 1) Tự tạo hồ sơ khi đăng ký. Người đầu tiên → Admin (Tổng phụ trách), đã kích hoạt.
+CREATE OR REPLACE FUNCTION handle_new_user() RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE first_user BOOLEAN;
+BEGIN
+  SELECT NOT EXISTS (SELECT 1 FROM user_roles WHERE role = 'admin') INTO first_user;
+  INSERT INTO profiles (id, full_name, username, status)
+  VALUES (NEW.id, COALESCE(NEW.raw_user_meta_data->>'full_name', split_part(NEW.email,'@',1)),
+          COALESCE(NEW.raw_user_meta_data->>'username', split_part(NEW.email,'@',1)),
+          CASE WHEN first_user THEN 'active' ELSE 'pending' END);
+  IF first_user THEN INSERT INTO user_roles (user_id, role) VALUES (NEW.id, 'admin'); END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION handle_new_user();
+
+-- 2) Máy chủ tự tính điểm trừ (không tin số liệu gửi từ ứng dụng)
+CREATE OR REPLACE FUNCTION calc_discipline() RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE c criteria%ROWTYPE; base NUMERIC; t NUMERIC; u NUMERIC;
+BEGIN
+  IF TG_OP = 'UPDATE' AND NEW.quantity = OLD.quantity AND NEW.chosen_value IS NOT DISTINCT FROM OLD.chosen_value
+     AND NEW.criterion_id = OLD.criterion_id AND NEW.base_record_id IS NOT DISTINCT FROM OLD.base_record_id THEN
+    NEW.unit_deduction := OLD.unit_deduction; NEW.total_deduction := OLD.total_deduction; RETURN NEW;  -- giữ mức đã áp dụng
+  END IF;
+  SELECT * INTO c FROM criteria WHERE id = NEW.criterion_id;
+  IF NOT FOUND OR NOT c.active THEN RAISE EXCEPTION 'Tiêu chí không tồn tại hoặc đã ngưng áp dụng'; END IF;
+  u := c.deduction_rate;
+  CASE c.calculation_type
+    WHEN 'range' THEN
+      IF NEW.chosen_value IS NULL OR NEW.chosen_value < COALESCE(c.min_deduction,0) OR NEW.chosen_value > COALESCE(c.max_deduction,0) THEN
+        RAISE EXCEPTION 'Mức trừ phải từ % đến %', c.min_deduction, c.max_deduction; END IF;
+      u := NEW.chosen_value; t := NEW.chosen_value * NEW.quantity;
+    WHEN 'multiplier' THEN
+      SELECT total_deduction INTO base FROM discipline_records WHERE id = NEW.base_record_id;
+      IF base IS NULL THEN RAISE EXCEPTION 'Chưa chọn lỗi gốc bị gian lận'; END IF;
+      t := c.deduction_rate * base;
+    WHEN 'manual' THEN
+      IF NOT is_admin() THEN RAISE EXCEPTION 'Chỉ Admin được nhập điểm trừ thủ công'; END IF;
+      u := COALESCE(NEW.chosen_value,0); t := u;
+    ELSE t := c.deduction_rate * NEW.quantity;
+  END CASE;
+  IF c.max_per_session IS NOT NULL AND t > c.max_per_session THEN t := c.max_per_session; END IF;
+  NEW.unit_deduction := u; NEW.total_deduction := round(t, 4);
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_calc_discipline ON discipline_records;
+CREATE TRIGGER trg_calc_discipline BEFORE INSERT OR UPDATE ON discipline_records FOR EACH ROW EXECUTE FUNCTION calc_discipline();
+
+-- 3) Khóa tuần: không thêm/sửa/xóa dữ liệu thuộc tuần đã khóa
+CREATE OR REPLACE FUNCTION guard_locked() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE d_old DATE; d_new DATE;
+BEGIN
+  IF TG_TABLE_NAME = 'discipline_records' THEN
+    d_old := CASE WHEN TG_OP <> 'INSERT' THEN OLD.occurrence_date END; d_new := CASE WHEN TG_OP <> 'DELETE' THEN NEW.occurrence_date END;
+  ELSE
+    d_old := CASE WHEN TG_OP <> 'INSERT' THEN OLD.lesson_date END; d_new := CASE WHEN TG_OP <> 'DELETE' THEN NEW.lesson_date END;
+  END IF;
+  IF (d_old IS NOT NULL AND week_locked(d_old)) OR (d_new IS NOT NULL AND week_locked(d_new)) THEN
+    RAISE EXCEPTION 'Dữ liệu tuần này đã khóa (locked), không thể thay đổi';
+  END IF;
+  RETURN COALESCE(NEW, OLD);
+END $$;
+DROP TRIGGER IF EXISTS trg_lock_disc ON discipline_records;
+CREATE TRIGGER trg_lock_disc BEFORE INSERT OR UPDATE OR DELETE ON discipline_records FOR EACH ROW EXECUTE FUNCTION guard_locked();
+DROP TRIGGER IF EXISTS trg_lock_lesson ON lesson_records;
+CREATE TRIGGER trg_lock_lesson BEFORE INSERT OR UPDATE OR DELETE ON lesson_records FOR EACH ROW EXECUTE FUNCTION guard_locked();
+
+-- 4) Chỉ Admin được xác nhận/bác vi phạm; người khác không đổi trạng thái tùy ý
+CREATE OR REPLACE FUNCTION guard_discipline_status() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.status IS DISTINCT FROM OLD.status AND NOT is_admin() AND current_setting('app.bypass', true) IS DISTINCT FROM 'on' THEN
+    RAISE EXCEPTION 'Chỉ Tổng phụ trách được thay đổi trạng thái bản ghi';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_disc_status ON discipline_records;
+CREATE TRIGGER trg_disc_status BEFORE UPDATE ON discipline_records FOR EACH ROW EXECUTE FUNCTION guard_discipline_status();
+
+-- 5) Gửi giải trình → bản ghi vi phạm chuyển "Có giải trình" (không tính điểm cho đến khi xử lý)
+CREATE OR REPLACE FUNCTION appeal_dispute() RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NEW.record_type = 'discipline' THEN
+    PERFORM set_config('app.bypass', 'on', true);
+    UPDATE discipline_records SET status = 'disputed' WHERE id = NEW.record_id AND status IN ('submitted','approved');
+    PERFORM set_config('app.bypass', 'off', true);
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_appeal_dispute ON appeals;
+CREATE TRIGGER trg_appeal_dispute AFTER INSERT ON appeals FOR EACH ROW EXECUTE FUNCTION appeal_dispute();
+
+-- 6) Nhận xét tuần: chỉ Admin được phê duyệt
+CREATE OR REPLACE FUNCTION guard_report_approve() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.status = 'approved' AND (TG_OP = 'INSERT' OR OLD.status <> 'approved') AND NOT is_admin() THEN
+    RAISE EXCEPTION 'Chỉ Tổng phụ trách Đội được phê duyệt nhận xét tuần'; END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_report_approve ON weekly_reports;
+CREATE TRIGGER trg_report_approve BEFORE INSERT OR UPDATE ON weekly_reports FOR EACH ROW EXECUTE FUNCTION guard_report_approve();
+
+-- 7) Nhật ký thao tác
+CREATE OR REPLACE FUNCTION write_audit() RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  INSERT INTO audit_logs (user_id, action, table_name, record_id, old_data, new_data)
+  VALUES (auth.uid(), TG_OP, TG_TABLE_NAME,
+          COALESCE((CASE WHEN TG_OP <> 'DELETE' THEN NEW.id END), OLD.id),
+          CASE WHEN TG_OP <> 'INSERT' THEN to_jsonb(OLD) END,
+          CASE WHEN TG_OP <> 'DELETE' THEN to_jsonb(NEW) END);
+  RETURN COALESCE(NEW, OLD);
+END $$;
+DO $$ DECLARE t TEXT; BEGIN
+  FOREACH t IN ARRAY ARRAY['discipline_records','lesson_records','appeals','weeks','criteria','profiles','user_roles','class_assignments','weekly_reports','classes','students','timetables','score_summaries','scoring_configs','school_years'] LOOP
+    EXECUTE format('DROP TRIGGER IF EXISTS trg_audit ON %I', t);
+    EXECUTE format('CREATE TRIGGER trg_audit AFTER INSERT OR UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION write_audit()', t);
+  END LOOP;
+END $$;
+
+-- ---------------------------------------------------------------- ROW LEVEL SECURITY
+DO $$ DECLARE t TEXT; BEGIN
+  FOREACH t IN ARRAY ARRAY['school_years','weeks','profiles','user_roles','classes','students','subjects','class_assignments','timetables','criteria_groups','criteria','lesson_records','discipline_records','inspections','appeals','evidence','self_reports','weekly_reports','plans','contributions','notifications','scoring_configs','score_summaries','audit_logs'] LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+  END LOOP;
+END $$;
+
+-- Danh mục dùng chung: mọi tài khoản đang hoạt động được xem; chỉ Admin được sửa
+DO $$ DECLARE t TEXT; BEGIN
+  FOREACH t IN ARRAY ARRAY['school_years','weeks','user_roles','classes','subjects','class_assignments','timetables','criteria_groups','criteria','scoring_configs','score_summaries'] LOOP
+    EXECUTE format('DROP POLICY IF EXISTS p_read ON %I', t);
+    EXECUTE format('DROP POLICY IF EXISTS p_admin ON %I', t);
+    EXECUTE format('CREATE POLICY p_read ON %I FOR SELECT TO authenticated USING (is_active_user())', t);
+    EXECUTE format('CREATE POLICY p_admin ON %I FOR ALL TO authenticated USING (is_admin()) WITH CHECK (is_admin())', t);
+  END LOOP;
+END $$;
+-- Đã kích hoạt rồi (dùng khi đăng nhập): mỗi người luôn đọc được vai trò của mình
+DROP POLICY IF EXISTS p_own_roles ON user_roles;
+CREATE POLICY p_own_roles ON user_roles FOR SELECT TO authenticated USING (user_id = auth.uid());
+
+-- Hồ sơ: tự xem hồ sơ mình; tài khoản hoạt động xem được họ tên người khác; Admin quản lý
+DROP POLICY IF EXISTS p_profiles_self ON profiles;  CREATE POLICY p_profiles_self ON profiles FOR SELECT TO authenticated USING (id = auth.uid() OR is_active_user());
+DROP POLICY IF EXISTS p_profiles_admin ON profiles; CREATE POLICY p_profiles_admin ON profiles FOR UPDATE TO authenticated USING (is_admin()) WITH CHECK (is_admin());
+
+-- Học sinh: chỉ người phụ trách lớp xem; Admin, GVCN lớp được sửa
+DROP POLICY IF EXISTS p_st_read ON students;  CREATE POLICY p_st_read ON students FOR SELECT TO authenticated USING (can_see_class(class_id));
+DROP POLICY IF EXISTS p_st_write ON students; CREATE POLICY p_st_write ON students FOR ALL TO authenticated
+  USING (is_admin() OR class_id IN (SELECT my_class_ids(ARRAY['gvcn']))) WITH CHECK (is_admin() OR class_id IN (SELECT my_class_ids(ARRAY['gvcn'])));
+
+-- Sổ TDTH
+DROP POLICY IF EXISTS p_ls_read ON lesson_records;
+CREATE POLICY p_ls_read ON lesson_records FOR SELECT TO authenticated USING (is_staff() OR teacher_id = auth.uid() OR class_id IN (SELECT my_class_ids(ARRAY['gvcn','bcs'])));
+DROP POLICY IF EXISTS p_ls_ins ON lesson_records;
+CREATE POLICY p_ls_ins ON lesson_records FOR INSERT TO authenticated WITH CHECK (is_admin() OR (teacher_id = auth.uid() AND has_role('gvbm') AND status = 'pending'));
+DROP POLICY IF EXISTS p_ls_upd ON lesson_records;
+CREATE POLICY p_ls_upd ON lesson_records FOR UPDATE TO authenticated USING (is_admin() OR (teacher_id = auth.uid() AND has_role('gvbm'))) WITH CHECK (is_admin() OR teacher_id = auth.uid());
+
+-- Vi phạm nề nếp
+DROP POLICY IF EXISTS p_dr_read ON discipline_records;
+CREATE POLICY p_dr_read ON discipline_records FOR SELECT TO authenticated USING (can_see_class(class_id));
+DROP POLICY IF EXISTS p_dr_ins ON discipline_records;
+CREATE POLICY p_dr_ins ON discipline_records FOR INSERT TO authenticated WITH CHECK (
+  recorded_by = auth.uid() AND status = 'submitted' AND (
+    is_admin()
+    OR (source = 'codo' AND has_role('codo') AND class_id IN (SELECT my_class_ids(ARRAY['codo'])))
+    OR (source = 'gvbm' AND has_role('gvbm') AND teaches_class(class_id))));
+DROP POLICY IF EXISTS p_dr_upd ON discipline_records;
+CREATE POLICY p_dr_upd ON discipline_records FOR UPDATE TO authenticated USING (is_admin()) WITH CHECK (is_admin());
+DROP POLICY IF EXISTS p_dr_del ON discipline_records;
+CREATE POLICY p_dr_del ON discipline_records FOR DELETE TO authenticated USING (is_admin() OR (recorded_by = auth.uid() AND status = 'submitted'));
+
+-- Lượt kiểm tra của cờ đỏ
+DROP POLICY IF EXISTS p_in_read ON inspections; CREATE POLICY p_in_read ON inspections FOR SELECT TO authenticated USING (can_see_class(class_id));
+DROP POLICY IF EXISTS p_in_ins ON inspections;  CREATE POLICY p_in_ins ON inspections FOR INSERT TO authenticated WITH CHECK (inspector_id = auth.uid() AND (is_admin() OR class_id IN (SELECT my_class_ids(ARRAY['codo']))));
+
+-- Giải trình
+DROP POLICY IF EXISTS p_ap_read ON appeals; CREATE POLICY p_ap_read ON appeals FOR SELECT TO authenticated USING (is_staff() OR submitted_by = auth.uid() OR class_id IN (SELECT my_class_ids(ARRAY['gvcn','bcs'])));
+DROP POLICY IF EXISTS p_ap_ins ON appeals;  CREATE POLICY p_ap_ins ON appeals FOR INSERT TO authenticated WITH CHECK (
+  submitted_by = auth.uid() AND status = 'pending' AND (is_admin()
+    OR (record_type = 'discipline' AND class_id IN (SELECT my_class_ids(ARRAY['gvcn','bcs'])))
+    OR (record_type = 'lesson' AND class_id IN (SELECT my_class_ids(ARRAY['gvcn'])))));
+DROP POLICY IF EXISTS p_ap_upd ON appeals;  CREATE POLICY p_ap_upd ON appeals FOR UPDATE TO authenticated USING (is_admin()) WITH CHECK (is_admin());
+
+-- Minh chứng: xem được khi xem được bản ghi liên quan
+DROP POLICY IF EXISTS p_ev_read ON evidence; CREATE POLICY p_ev_read ON evidence FOR SELECT TO authenticated USING (
+  is_staff() OR uploaded_by = auth.uid() OR EXISTS (SELECT 1 FROM discipline_records d WHERE d.id = evidence.record_id));
+DROP POLICY IF EXISTS p_ev_ins ON evidence;  CREATE POLICY p_ev_ins ON evidence FOR INSERT TO authenticated WITH CHECK (uploaded_by = auth.uid() AND is_active_user());
+
+-- Tự báo cáo của ban cán sự (tách khỏi dữ liệu chính thức)
+DROP POLICY IF EXISTS p_sr_read ON self_reports; CREATE POLICY p_sr_read ON self_reports FOR SELECT TO authenticated USING (is_staff() OR class_id IN (SELECT my_class_ids(ARRAY['gvcn','bcs'])));
+DROP POLICY IF EXISTS p_sr_ins ON self_reports;  CREATE POLICY p_sr_ins ON self_reports FOR INSERT TO authenticated WITH CHECK (created_by = auth.uid() AND has_role('bcs') AND class_id IN (SELECT my_class_ids(ARRAY['bcs'])));
+DROP POLICY IF EXISTS p_sr_upd ON self_reports;  CREATE POLICY p_sr_upd ON self_reports FOR UPDATE TO authenticated USING (is_staff() OR class_id IN (SELECT my_class_ids(ARRAY['gvcn'])));
+
+-- Nhận xét tuần: Admin + Liên đội trưởng soạn; người khác chỉ xem bản đã duyệt
+DROP POLICY IF EXISTS p_wr_read ON weekly_reports;  CREATE POLICY p_wr_read ON weekly_reports FOR SELECT TO authenticated USING (is_staff() OR (status = 'approved' AND is_active_user()));
+DROP POLICY IF EXISTS p_wr_write ON weekly_reports; CREATE POLICY p_wr_write ON weekly_reports FOR ALL TO authenticated USING (is_staff()) WITH CHECK (is_staff());
+
+-- Kế hoạch
+DROP POLICY IF EXISTS p_pl_read ON plans;  CREATE POLICY p_pl_read ON plans FOR SELECT TO authenticated USING (is_active_user());
+DROP POLICY IF EXISTS p_pl_write ON plans; CREATE POLICY p_pl_write ON plans FOR ALL TO authenticated USING (is_staff()) WITH CHECK (is_staff());
+
+-- Góp ý
+DROP POLICY IF EXISTS p_ct_read ON contributions; CREATE POLICY p_ct_read ON contributions FOR SELECT TO authenticated USING (is_admin() OR created_by = auth.uid());
+DROP POLICY IF EXISTS p_ct_ins ON contributions;  CREATE POLICY p_ct_ins ON contributions FOR INSERT TO authenticated WITH CHECK (created_by = auth.uid() AND is_active_user());
+DROP POLICY IF EXISTS p_ct_upd ON contributions;  CREATE POLICY p_ct_upd ON contributions FOR UPDATE TO authenticated USING (is_admin());
+
+-- Thông báo
+DROP POLICY IF EXISTS p_nt_read ON notifications; CREATE POLICY p_nt_read ON notifications FOR SELECT TO authenticated USING (user_id = auth.uid());
+DROP POLICY IF EXISTS p_nt_ins ON notifications;  CREATE POLICY p_nt_ins ON notifications FOR INSERT TO authenticated WITH CHECK (is_active_user());
+DROP POLICY IF EXISTS p_nt_upd ON notifications;  CREATE POLICY p_nt_upd ON notifications FOR UPDATE TO authenticated USING (user_id = auth.uid());
+
+-- Nhật ký: chỉ Admin xem; chỉ trigger ghi
+DROP POLICY IF EXISTS p_log_read ON audit_logs; CREATE POLICY p_log_read ON audit_logs FOR SELECT TO authenticated USING (is_admin());
+
+-- ---------------------------------------------------------------- KHO ẢNH MINH CHỨNG (riêng tư)
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('evidence', 'evidence', false, 5242880, ARRAY['image/jpeg','image/png','image/webp'])
+ON CONFLICT (id) DO NOTHING;
+DROP POLICY IF EXISTS ev_upload ON storage.objects;
+CREATE POLICY ev_upload ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = 'evidence' AND public.is_active_user());
+DROP POLICY IF EXISTS ev_read ON storage.objects;
+CREATE POLICY ev_read ON storage.objects FOR SELECT TO authenticated USING (
+  bucket_id = 'evidence' AND (public.is_staff() OR owner = auth.uid()
+    OR EXISTS (SELECT 1 FROM public.evidence e WHERE e.file_path = storage.objects.name)));
+
+-- ---------------------------------------------------------------- DỮ LIỆU BAN ĐẦU
+INSERT INTO subjects (subject_name) VALUES
+ ('Toán'),('Ngữ văn'),('Tiếng Anh'),('Khoa học tự nhiên'),('Lịch sử và Địa lí'),('Giáo dục công dân'),
+ ('Tin học'),('Công nghệ'),('Giáo dục thể chất'),('Nghệ thuật'),('Hoạt động trải nghiệm'),('Giáo dục địa phương')
+ON CONFLICT (subject_name) DO NOTHING;
+
+INSERT INTO scoring_configs (config_key, config_value, effective_from)
+SELECT 'diem_nen_tuan', '{"value":100,"note":"Điểm nền nề nếp mỗi tuần"}', DATE '2025-08-21'
+WHERE NOT EXISTS (SELECT 1 FROM scoring_configs WHERE config_key = 'diem_nen_tuan');
+
+-- Năm học 2026–2027 (sửa ngày nếu khác) và tự sinh tuần học Thứ Hai → Thứ Bảy
+INSERT INTO school_years (name, start_date, end_date, is_active) VALUES ('2026-2027', '2026-09-07', '2027-05-29', TRUE)
+ON CONFLICT (name) DO NOTHING;
+INSERT INTO weeks (school_year_id, week_number, start_date, end_date)
+SELECT y.id, g.n + 1, y.start_date + g.n * 7, y.start_date + g.n * 7 + 5
+FROM school_years y, generate_series(0, ((DATE '2027-05-29' - DATE '2026-09-07') / 7)) AS g(n)
+WHERE y.name = '2026-2027'
+ON CONFLICT (school_year_id, week_number) DO NOTHING;
+
+-- ===== 19 LỚP NĂM HỌC 2026–2027 (GVCN gán sau trong Quản trị) =====
+INSERT INTO classes (school_year_id, class_name, grade)
+SELECT y.id, v.n, substr(v.n,1,1)::smallint
+FROM school_years y, (VALUES ('6A'),('6B'),('6C'),('6D'),('6E'),('7A'),('7B'),('7C'),('7D'),('7E'),
+  ('8A'),('8B'),('8C'),('8D'),('9A'),('9B'),('9C'),('9D'),('9E')) AS v(n)
+WHERE y.name = '2026-2027'
+ON CONFLICT (school_year_id, class_name) DO NOTHING;
+
+-- ===== 19 LỚP NĂM HỌC 2026–2027 (GVCN gán sau trong Quản trị) =====
+INSERT INTO classes (school_year_id, class_name, grade)
+SELECT y.id, v.n, substr(v.n,1,1)::smallint
+FROM school_years y, (VALUES ('6A'),('6B'),('6C'),('6D'),('6E'),('7A'),('7B'),('7C'),('7D'),('7E'),
+  ('8A'),('8B'),('8C'),('8D'),('9A'),('9B'),('9C'),('9D'),('9E')) AS v(n)
+WHERE y.name = '2026-2027'
+ON CONFLICT (school_year_id, class_name) DO NOTHING;
+
+-- ===== DANH MỤC TIÊU CHÍ (Quy chế thi đua nề nếp 2025–2026 & Quy định sổ TDTH) =====
+INSERT INTO criteria_groups (code, name, sort_order) VALUES
+  ('VS', 'I. Vệ sinh lớp học', 1),
+  ('SHDG', 'II. Sinh hoạt đầu giờ', 2),
+  ('YT', 'III. Ý thức học sinh', 3),
+  ('CC', 'IV. Chuyên cần', 4),
+  ('KH', 'V. Các yêu cầu khác', 5),
+  ('TDTH', 'Trừ trực tiếp trên tiết học (sổ TDTH)', 6),
+  ('PH', 'VI. Ghi sổ TDTH để phối hợp – không trừ điểm', 7)
+ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO criteria (group_id, code, name, calculation_type, deduction_rate, min_deduction, max_deduction, unit, max_per_session, requires_evidence, effective_from, note, source, gvbm_can_record)
+SELECT g.id, v.code, v.name, v.calc, v.rate, v.mn, v.mx, v.unit, v.cap, v.ev, DATE '2025-08-21', v.note, v.src, v.gv
+FROM (VALUES
+  ('VS', 'VS-01', 'Kiếng dơ như không lau', 'per_session', 0.25::numeric, NULL::numeric, NULL::numeric, 'buổi', NULL::numeric, true, 'Tạm tính theo buổi (chờ nhà trường xác nhận)', 'QC_NENEP', false),
+  ('VS', 'VS-02', 'Không trực nhật', 'per_session', 5::numeric, NULL::numeric, NULL::numeric, 'buổi', NULL::numeric, true, NULL, 'QC_NENEP', false),
+  ('VS', 'VS-03', 'Trực nhật không sạch', 'range', 0::numeric, 1::numeric, 5::numeric, 'buổi', NULL::numeric, true, 'Từ 1 đến 5 điểm tùy mức độ', 'QC_NENEP', false),
+  ('VS', 'VS-04', 'Không hốt rác khi trực nhật', 'per_session', 1::numeric, NULL::numeric, NULL::numeric, 'buổi', NULL::numeric, true, NULL, 'QC_NENEP', false),
+  ('VS', 'VS-05', 'Không đổ rác', 'per_session', 0.5::numeric, NULL::numeric, NULL::numeric, 'buổi', NULL::numeric, true, NULL, 'QC_NENEP', false),
+  ('VS', 'VS-06', 'Không bình bông, khăn trải bàn, khăn lau bảng', 'per_item', 0.5::numeric, NULL::numeric, NULL::numeric, 'loại', 1.5::numeric, true, 'Số lượng = số loại thiếu', 'QC_NENEP', false),
+  ('SHDG', 'SH-01', 'Không ra xếp hàng', 'per_student', 0.5::numeric, NULL::numeric, NULL::numeric, 'học sinh', NULL::numeric, false, NULL, 'QC_NENEP', false),
+  ('SHDG', 'SH-02', 'Mất trật tự đầu giờ', 'stepped', 1::numeric, NULL::numeric, NULL::numeric, 'lần nhắc', 3::numeric, false, 'Nhắc 1/2/3 lần trừ 1/2/3 điểm; tối đa 3 điểm/buổi; chỉ trừ khi không có GVCN trên lớp', 'QC_NENEP', false),
+  ('YT', 'YT-01', 'Nói tục, chửi thề', 'per_occurrence', 2::numeric, NULL::numeric, NULL::numeric, 'lượt (HS × lần)', NULL::numeric, false, NULL, 'QC_NENEP', false),
+  ('YT', 'YT-02A', 'Hớt trọc hai bên, chấn tóc, lông mày', 'per_student', 3::numeric, NULL::numeric, NULL::numeric, 'học sinh', NULL::numeric, true, 'Trừ 1 lần/học sinh', 'QC_NENEP', false),
+  ('YT', 'YT-02B', 'Tóc dài, nhuộm; thoa son, sơn móng; nam uốn tóc, xỏ khuyên tai', 'per_student', 1::numeric, NULL::numeric, NULL::numeric, 'học sinh', NULL::numeric, true, 'Trừ mỗi buổi đến khi khắc phục', 'QC_NENEP', false),
+  ('YT', 'YT-03', 'Dép/giày không đúng quy định, không mang dép', 'per_student', 1::numeric, NULL::numeric, NULL::numeric, 'học sinh', NULL::numeric, false, 'Cho phép dép kẹp quai hậu', 'QC_NENEP', true),
+  ('YT', 'YT-04', 'Quần áo không đúng quy định (bó, trễ, áo khoác…)', 'per_student', 1::numeric, NULL::numeric, NULL::numeric, 'học sinh', NULL::numeric, false, NULL, 'QC_NENEP', true),
+  ('YT', 'YT-05', 'Vào lớp muộn (sau trống 15 phút), kể cả muộn tiết GVBM ghi', 'per_student', 0.5::numeric, NULL::numeric, NULL::numeric, 'học sinh', NULL::numeric, false, NULL, 'QC_NENEP', true),
+  ('YT', 'YT-06', 'Không bỏ áo vào trong quần, không đeo khăn quàng, thẻ học sinh', 'per_student', 1::numeric, NULL::numeric, NULL::numeric, 'học sinh', NULL::numeric, false, 'Trừ 1 điểm/học sinh/lần; kể cả trong tiết học GVBM ghi sổ TDTH', 'QC_NENEP', true),
+  ('YT', 'YT-07', 'Đổ rác không đúng nơi quy định', 'per_occurrence', 5::numeric, NULL::numeric, NULL::numeric, 'lần', NULL::numeric, true, NULL, 'QC_NENEP', false),
+  ('YT', 'YT-08', 'Xả rác trong khuôn viên trường', 'per_occurrence', 2::numeric, NULL::numeric, NULL::numeric, 'lần', NULL::numeric, false, NULL, 'QC_NENEP', false),
+  ('YT', 'YT-09', 'Ăn, mua, mang quà bánh, nước uống trong trường', 'per_occurrence', 1::numeric, NULL::numeric, NULL::numeric, 'lần', NULL::numeric, false, 'Được mang nước đóng chai, sữa hộp, bình nước', 'QC_NENEP', false),
+  ('YT', 'YT-10', 'Mang điện thoại, thiết bị điện tử thông minh', 'per_occurrence', 2::numeric, NULL::numeric, NULL::numeric, 'lần', NULL::numeric, false, NULL, 'QC_NENEP', false),
+  ('YT', 'YT-11', 'Mang/đánh bài, chơi trò ăn thua trong trường', 'per_student', 2::numeric, NULL::numeric, NULL::numeric, 'học sinh', NULL::numeric, false, NULL, 'QC_NENEP', false),
+  ('YT', 'YT-12A', 'Đánh nhau (trực tiếp), trong và ngoài trường', 'per_student', 10::numeric, NULL::numeric, NULL::numeric, 'học sinh', NULL::numeric, true, NULL, 'QC_NENEP', false),
+  ('YT', 'YT-12B', 'Cổ vũ đánh nhau', 'per_student', 5::numeric, NULL::numeric, NULL::numeric, 'học sinh', NULL::numeric, true, NULL, 'QC_NENEP', false),
+  ('YT', 'YT-13', 'Rượu, bia, thuốc lá (kể cả điện tử), chất kích thích', 'per_student', 5::numeric, NULL::numeric, NULL::numeric, 'học sinh', NULL::numeric, true, NULL, 'QC_NENEP', false),
+  ('YT', 'YT-14', 'Vi phạm quy chế thi, kiểm tra', 'per_student', 2::numeric, NULL::numeric, NULL::numeric, 'học sinh', NULL::numeric, false, 'Khi thầy cô phê vào sổ TDTH', 'TDTH_GHI', true),
+  ('YT', 'YT-15', 'Leo/chạy trên bàn, vẽ/đạp tường, đổ nước/khạc nhổ từ trên xuống', 'per_student', 1::numeric, NULL::numeric, NULL::numeric, 'học sinh', NULL::numeric, false, NULL, 'QC_NENEP', false),
+  ('CC', 'CC-01', 'Nghỉ học có phép', 'per_student', 0.5::numeric, NULL::numeric, NULL::numeric, 'học sinh', NULL::numeric, false, 'Không đúng như xin phép → tính như gian lận', 'QC_NENEP', false),
+  ('CC', 'CC-02', 'Nghỉ học không phép', 'per_student', 1::numeric, NULL::numeric, NULL::numeric, 'học sinh', NULL::numeric, false, NULL, 'QC_NENEP', false),
+  ('CC', 'CC-03', 'Bỏ giờ có phép', 'per_student', 0.25::numeric, NULL::numeric, NULL::numeric, 'học sinh', NULL::numeric, false, NULL, 'QC_NENEP', false),
+  ('CC', 'CC-04', 'Bỏ giờ không phép', 'per_student', 1::numeric, NULL::numeric, NULL::numeric, 'học sinh', NULL::numeric, false, NULL, 'QC_NENEP', true),
+  ('KH', 'KH-21', 'Gian lận trong thi đua', 'multiplier', 2::numeric, NULL::numeric, NULL::numeric, 'hệ số', NULL::numeric, true, 'Trừ gấp 2 lần điểm của lỗi bị gian lận', 'QC_NENEP', false),
+  ('KH', 'KH-22', 'Không trực tuần', 'fixed', 7::numeric, NULL::numeric, NULL::numeric, 'lần', NULL::numeric, true, NULL, 'QC_NENEP', false),
+  ('KH', 'KH-23', 'Trực tuần không sạch hoặc không hốt rác', 'range', 0::numeric, 1::numeric, 5::numeric, 'lần', NULL::numeric, true, 'Tính khi trống vào đầu giờ 15 phút', 'QC_NENEP', false),
+  ('TDTH', 'TT-01', 'Bàn GV, bàn ghế HS không gọn gàng', 'range', 0::numeric, 0::numeric, 0.25::numeric, 'tiết', NULL::numeric, false, 'Trừ tối đa 0,25 vào điểm tiết', 'TDTH_TRU_TIET', false),
+  ('TDTH', 'TT-02', 'Vệ sinh trong tiết chưa đảm bảo; chổi, đồ hốt rác không gọn', 'range', 0::numeric, 0::numeric, 0.5::numeric, 'tiết', NULL::numeric, false, 'Trừ tối đa 0,5 vào điểm tiết', 'TDTH_TRU_TIET', false),
+  ('PH', 'PH-01', 'Mất trật tự trong tiết học', 'fixed', 0::numeric, NULL::numeric, NULL::numeric, 'lần', NULL::numeric, false, NULL, 'TDTH_PHOI_HOP', true),
+  ('PH', 'PH-02', 'Thiếu đồ dùng học tập', 'fixed', 0::numeric, NULL::numeric, NULL::numeric, 'lần', NULL::numeric, false, NULL, 'TDTH_PHOI_HOP', true),
+  ('PH', 'PH-03', 'Không học bài cũ, không làm bài ở nhà', 'fixed', 0::numeric, NULL::numeric, NULL::numeric, 'lần', NULL::numeric, false, NULL, 'TDTH_PHOI_HOP', true),
+  ('PH', 'PH-04', 'Vi phạm ý thức trong tiết (nói tục, điện thoại, đánh nhau, vô lễ)', 'fixed', 0::numeric, NULL::numeric, NULL::numeric, 'lần', NULL::numeric, false, 'Chỉ ghi để phối hợp giáo dục', 'TDTH_PHOI_HOP', true)
+) AS v(grp, code, name, calc, rate, mn, mx, unit, cap, ev, note, src, gv)
+JOIN criteria_groups g ON g.code = v.grp
+ON CONFLICT (code) DO NOTHING;

@@ -1,0 +1,9 @@
+node_modules/
+web/dist/
+desktop/app/
+desktop/release/
+web/android/app/build/
+web/android/.gradle/
+web/ios/App/build/
+web/ios/App/Payload/
+*.log

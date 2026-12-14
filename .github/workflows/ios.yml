@@ -1,0 +1,27 @@
+# Đóng gói bản iOS CHƯA KÝ (.ipa). Muốn cài lên iPhone cần ký bằng Apple ID
+# (Sideloadly/AltStore – tài khoản miễn phí, hiệu lực 7 ngày) hoặc tài khoản Apple Developer (TestFlight/App Store).
+name: Dong goi iOS (IPA chua ky)
+on:
+  workflow_dispatch:
+jobs:
+  ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: web/package-lock.json }
+      - name: Cài thư viện và build giao diện
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          npx cap sync ios
+      - name: Biên dịch Xcode (không ký)
+        working-directory: web/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qry ../../../DoiVienSo-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: DoiVienSo-iOS-IPA-chua-ky, path: DoiVienSo-unsigned.ipa }

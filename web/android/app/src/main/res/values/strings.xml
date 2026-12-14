@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Đội viên số</string>
+    <string name="title_activity_main">Đội viên số</string>
+    <string name="package_name">vn.edu.thcs1dabac.doivienso</string>
+    <string name="custom_url_scheme">vn.edu.thcs1dabac.doivienso</string>
+</resources>

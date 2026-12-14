@@ -1,0 +1,47 @@
+{
+  "name": "doi-vien-so",
+  "productName": "Doi Vien So",
+  "version": "1.2.1",
+  "description": "Quản lý công tác Đội và thi đua – Liên đội Trường THCS 1 Đá Bạc",
+  "author": "Lien doi THCS 1 Da Bac",
+  "main": "main.js",
+  "scripts": {
+    "dist": "electron-builder --win nsis portable --x64"
+  },
+  "build": {
+    "appId": "vn.edu.thcs1dabac.doivienso",
+    "productName": "Doi Vien So",
+    "copyright": "Liên đội Trường THCS 1 Đá Bạc",
+    "files": [
+      "main.js",
+      "app/**/*"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "icon": "icon.ico",
+      "signAndEditExecutable": false,
+      "artifactName": "DoiVienSo-${version}-${arch}-${target}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "Đội viên số",
+      "artifactName": "DoiVienSo-Setup-${version}.${ext}",
+      "installerIcon": "icon.ico",
+      "uninstallerIcon": "icon.ico"
+    },
+    "portable": {
+      "artifactName": "DoiVienSo-Portable-${version}.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "pe-library": "^2.0.3",
+    "resedit": "^2.0.3"
+  }
+}

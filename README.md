@@ -1,0 +1,74 @@
+# ĐỘI VIÊN SỐ – Hệ thống quản lý công tác Đội và thi đua
+**TRƯỜNG THCS 1 ĐÁ BẠC – LIÊN ĐỘI TRƯỜNG THCS 1 ĐÁ BẠC**
+
+Một mã nguồn chạy trên 3 nền tảng: **Web/PWA** (cài lên Android từ Chrome), **Android APK** (Capacitor) và **Windows .exe** (Electron).
+
+## 1. Cấu trúc thư mục
+| Thư mục | Nội dung |
+|---|---|
+| `web/` | Ứng dụng React + TypeScript + Tailwind (toàn bộ giao diện và nghiệp vụ) |
+| `web/src/data/criteria.ts` | **Danh mục 38 tiêu chí** theo Quy chế 2025–2026 và Quy định sổ TDTH (nguồn duy nhất) |
+| `web/src/lib/scoring.ts` | Công thức tính điểm; kiểm thử ở `scoring.test.ts` (TC01–TC07 + công thức tổng) |
+| `web/android/` | Dự án Android Studio (Capacitor) để đóng file APK |
+| `desktop/` | Đóng gói Windows (Electron + NSIS), chạy `./build-win.sh` |
+| `supabase/supabase_setup.sql` | Bảng, phân quyền RLS, trigger tính điểm phía máy chủ, khóa tuần, nhật ký, dữ liệu tiêu chí |
+
+## 2. Công thức đã chốt với nhà trường
+- **Điểm tuần** = 100 − Σ điểm trừ nề nếp **đã xác nhận** + TDTH tuần × 10
+- **TDTH tuần** = Σ điểm các tiết đã chấm ÷ số tiết đã chấm (không lấy trung bình của trung bình ngày)
+- **Điểm tháng** = trung bình cộng điểm các tuần (tuần thuộc tháng theo ngày thứ Hai)
+- Đồng điểm (làm tròn 2 chữ số) → **đồng hạng** (1, 1, 3…). **Không áp dụng điểm sàn.**
+- Tiết chưa chấm: lưu 0, không tính mẫu số. Tiết chấm 0: tính. Tiết hủy/không tổ chức: không tính.
+- Vi phạm “Đã gửi” hoặc “Có giải trình” chưa được tính cho đến khi Tổng phụ trách xác nhận.
+- Điểm nền (100) cấu hình được trong *Quản trị › Cấu hình điểm*, có ngày hiệu lực.
+
+## 3. Cài đặt máy chủ Supabase (dùng chung nhiều máy)
+1. Tạo project tại supabase.com (vùng Singapore).
+2. **SQL Editor** → dán toàn bộ `supabase/supabase_setup.sql` → **Run**.
+3. **Authentication › Sign In / Providers › Email**: tắt **Confirm email** (đăng nhập bằng tên đăng nhập, không dùng email thật).
+4. Mở app → **Máy chủ** → dán *Project URL* và khóa *anon public* → **Lưu & kết nối**. (Không bao giờ dùng khóa service_role trong app.)
+5. **Người đăng ký đầu tiên tự động là Admin (Tổng phụ trách Đội).** Người sau đăng ký → Admin duyệt và phân vai trò, phân lớp trong *Quản trị › Tài khoản*.
+6. Admin nhập: lớp & học sinh, thời khóa biểu, kiểm tra năm học/tuần (đã tạo sẵn 2026–2027 từ 07/9/2026).
+
+Có thể đặt sẵn máy chủ khi đóng gói: tạo `web/.env` với `VITE_SUPABASE_URL=...` và `VITE_SUPABASE_ANON_KEY=...` rồi build lại.
+
+## 4. Đóng gói
+- **Web/PWA**: `cd web && npm install && npm run build` → đưa thư mục `dist/` lên hosting HTTPS (Netlify, Vercel, Cloudflare Pages…). Trên Android mở bằng Chrome → menu ⋮ → *Thêm vào màn hình chính*.
+- **APK Android**: cài Android Studio → `cd web && npm run build && npx cap sync android` → mở thư mục `web/android` bằng Android Studio → *Build › Build APK(s)*. (Cần Node ≥ 24 cho Capacitor CLI.)
+- **Windows**: `cd desktop && npm install && ./build-win.sh` (Linux) – ra `DoiVienSo-Setup-1.0.0.exe` và bản chạy ngay dạng zip.
+
+## 5. Vai trò và quyền (khớp ma trận mục B.3)
+| Vai trò | Được làm |
+|---|---|
+| Admin (Tổng phụ trách) | Toàn quyền: tài khoản, tiêu chí, TKB, duyệt vi phạm, xử lý giải trình, khóa tuần, phê duyệt nhận xét, nhật ký |
+| Liên đội trưởng | Xem toàn trường, soạn/sửa dự thảo nhận xét tuần, kế hoạch (không được phê duyệt) |
+| GVCN | Lớp được phân công: xem điểm, vi phạm, tiết học; gửi giải trình; đề nghị chấm lại tiết |
+| GVBM | Tiết dạy theo TKB: chấm 0–10, ưu/khuyết điểm, ghi lỗi học sinh vào sổ TDTH (không tự trừ điểm) |
+| Cờ đỏ | Lớp/ca được giao: ghi vi phạm kèm ảnh, xem lịch sử, xóa bản ghi của mình khi chưa duyệt |
+| Ban cán sự | Lớp mình: tự báo cáo (tách riêng điểm chính thức), xem thành tích, giải trình |
+
+Quyền được kiểm tra 2 lớp: giao diện và **Row Level Security** trên máy chủ. Điểm trừ được **máy chủ tính lại** từ tiêu chí (không tin số gửi lên); dữ liệu tuần đã khóa không sửa/xóa được.
+
+## 6. Các điểm đã được nhà trường xác nhận (14/12/2026)
+1. Tên đơn vị dùng: **TRƯỜNG THCS 1 ĐÁ BẠC / LIÊN ĐỘI TRƯỜNG THCS 1 ĐÁ BẠC**.
+2. Kiếng dơ (0,25 điểm): tính **theo buổi**.
+3. Mục III.6: **không bỏ áo vào trong quần, không đeo khăn quàng, thẻ học sinh** – 1 điểm/HS/lần.
+4. Mục VI (lỗi ý thức trong tiết): GVBM chỉ ghi sổ để phối hợp, **không** tự động trừ thi đua.
+5. 19 lớp năm học 2026–2027: 6A–6E, 7A–7E, 8A–8D, 9A–9E (đã có trong SQL và bản dùng thử).
+
+Huy hiệu Đội: `web/public/brand/huy-hieu-doi.png` (cắt từ ảnh nhà trường gửi 14/12/2026, độ phân giải thấp – nên thay bằng file chuẩn khi có, giữ nguyên tên file). Máy chủ: đã gắn sẵn trong `web/.env.production`. Còn chờ: khóa dịch vụ AI (nếu dùng). Giáo viên, học sinh trong bản dùng thử là dữ liệu giả.
+
+## 7. Cập nhật 1.2 (14/12/2026)
+- **Nhập Excel** (Quản trị › Nhập Excel): tải mẫu trống hoặc mẫu kèm dữ liệu hiện có; các trang Lớp, Học sinh, Phân công, TKB, Môn học, Tiêu chí. App kiểm tra từng dòng, bỏ qua dòng lỗi, báo cảnh báo (vd GV dạy 2 lớp cùng giờ).
+- **Tiêu chí** (Quản trị › Tiêu chí): 3 phần *Thi đua nề nếp*, *Sổ theo dõi tiết học* (hệ số quy đổi, bước điểm chấm nhanh, lỗi trừ tiết/phối hợp, lỗi GVBM được ghi), *Nhóm tiêu chí*. Bật/tắt nhanh “cần ảnh”, “GVBM ghi”, “áp dụng”; tiêu chí đã dùng không xóa được mà chuyển “ngưng”.
+- **Giao diện** (Tài khoản & giao diện): 6 chủ đề màu, 4 cỡ chữ, ảnh nền (ảnh trường / ảnh tự chọn / không ảnh), ẩn hiện khẩu hiệu – lưu trên từng máy.
+- Ảnh cổng trường ở màn hình đăng nhập và trang chủ: `web/public/brand/truong.jpg`.
+- **Máy chủ đã cài bản 1.1 cần chạy thêm `supabase/supabase_update_1_2.sql`** (chạy lại nhiều lần không sao).
+
+## 8. Bộ kiểm thử nghiệm thu
+| Mã | Kết quả |
+|---|---|
+| TC01–TC07 | Tự động (`npx vitest run`) – đạt |
+| TC01, TC02, TC08, TC09, TC10, TC12 | Kiểm tra trên PostgreSQL thật với RLS và trigger – đạt |
+| TC11, TC13 | Kiểm tra bằng trình duyệt tự động: tạo nhận xét tuần, xuất Excel/Word/PDF – đạt |
+| TC14 | Năm học cũ giữ nguyên, chọn lại trong *Quản trị › Năm học & tuần* |
