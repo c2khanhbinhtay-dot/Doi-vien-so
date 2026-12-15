@@ -221,7 +221,7 @@ export class SupabaseDb implements Db {
   }
   async rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
     const { data, error } = await this.sb.rpc(fn, args);
-    if (error) throw new Error(/function .* does not exist|Could not find the function/i.test(error.message) ? 'Máy chủ chưa có chức năng này – Tổng phụ trách cần chạy các file cập nhật supabase_update_1_3 → 1_6.sql trong SQL Editor' : viError(error.message));
+    if (error) throw new Error(/function .* does not exist|Could not find the function/i.test(error.message) ? 'Máy chủ chưa có chức năng này – Tổng phụ trách mở Supabase › SQL Editor, dán toàn bộ file supabase_update_tat_ca.sql rồi bấm Run' : viError(error.message));
     return data as T;
   }
   async uploadEvidence(file: Blob, name: string) {
@@ -272,6 +272,7 @@ export class SupabaseDb implements Db {
 }
 
 function viError(msg: string) {
+  if (/schema cache|does not exist|Could not find the function/i.test(msg)) return 'Máy chủ chưa được cập nhật bản mới (' + msg + '). Tổng phụ trách mở Supabase › SQL Editor, dán toàn bộ file supabase_update_tat_ca.sql rồi bấm Run, sau đó mở lại app.';
   if (/email rate limit|over_email_send_rate_limit|confirmation email/i.test(msg)) return 'Máy chủ đang bật "Confirm email" nên không đăng ký được. Tổng phụ trách vào Supabase › Authentication › Sign In / Providers › Email, TẮT "Confirm email", bấm Save rồi đăng ký lại.';
   if (/email not confirmed/i.test(msg)) return 'Tài khoản chưa được xác nhận. Admin vào Supabase › Authentication › Users, chọn tài khoản này › Confirm user (và tắt "Confirm email" để lần sau không bị).';
   if (/email logins are disabled|email provider/i.test(msg)) return 'Máy chủ đang TẮT đăng nhập bằng Email. Tổng phụ trách vào Supabase › Authentication › Sign In / Providers › Email, BẬT "Enable Email provider" (để tắt Confirm email), bấm Save.';

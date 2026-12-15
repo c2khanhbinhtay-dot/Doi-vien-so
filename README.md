@@ -106,3 +106,6 @@ Chạy `supabase/supabase_update_1_6.sql` trong SQL Editor (cài mới thì `sup
 - **Tự lấy lại bằng mã khôi phục**: khi còn đăng nhập được, mỗi người vào *Tài khoản & giao diện › Mã khôi phục mật khẩu › Tạo mã* và ghi lại mã (10 ký tự, chỉ hiện 1 lần). Khi quên: màn hình đăng nhập › *Quên mật khẩu?* › nhập tên đăng nhập + mã + mật khẩu mới. Mã dùng 1 lần; sai 5 lần thì khóa 15 phút.
 - **Nhờ Tổng phụ trách**: chưa có mã thì chọn tab này, nhập SĐT; yêu cầu vào mục *Thông báo* của Admin, Admin đặt lại ở *Quản trị › Tài khoản › Phân quyền › Đặt lại mật khẩu*.
 - Không dùng email khôi phục vì tài khoản dùng email nội bộ (tên đăng nhập), không có hộp thư thật.
+
+## 13. Máy chủ báo lỗi "Could not find the '…' column … in the schema cache"
+Nghĩa là máy chủ chưa chạy các bản cập nhật. Mở Supabase › **SQL Editor** › New query, dán **toàn bộ** `supabase/supabase_update_tat_ca.sql` (gộp 1.2 → 1.6, chạy lại nhiều lần không sao) › **Run**. Thấy dòng "Đã cập nhật đủ 1.2 → 1.6" là xong; mở lại app.
