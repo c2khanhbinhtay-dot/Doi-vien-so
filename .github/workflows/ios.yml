@@ -3,6 +3,10 @@
 name: Dong goi iOS (IPA chua ky)
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
 jobs:
   ipa:
     runs-on: macos-15
@@ -25,3 +29,8 @@ jobs:
           zip -qry ../../../DoiVienSo-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         with: { name: DoiVienSo-iOS-IPA-chua-ky, path: DoiVienSo-unsigned.ipa }
+      - name: Đưa IPA lên trang Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ban-moi-nhat
+          files: DoiVienSo-unsigned.ipa

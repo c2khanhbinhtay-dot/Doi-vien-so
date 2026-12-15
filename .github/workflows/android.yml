@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+permissions:
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -24,6 +26,18 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
-          mkdir -p ../../out && cp app/build/outputs/apk/debug/app-debug.apk ../../out/DoiVienSo.apk
+          mkdir -p ../../out && cp app/build/outputs/apk/debug/app-debug.apk ../../out/DoiVienSo-Android.apk
       - uses: actions/upload-artifact@v4
-        with: { name: DoiVienSo-Android-APK, path: out/DoiVienSo.apk }
+        with: { name: DoiVienSo-Android-APK, path: out/DoiVienSo-Android.apk }
+      - name: Đưa APK lên trang Releases (link tải cố định)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ban-moi-nhat
+          name: Đội viên số – bản mới nhất
+          prerelease: false
+          make_latest: true
+          body: |
+            Bản build tự động từ mã nguồn mới nhất.
+            - Android: tải DoiVienSo-Android.apk, mở để cài (cho phép "Cài ứng dụng không rõ nguồn").
+            - iPhone/iPad: dùng bản web (Safari › Chia sẻ › Thêm vào MH chính). File .ipa chưa ký chỉ cài được bằng Sideloadly/AltStore.
+          files: out/DoiVienSo-Android.apk
