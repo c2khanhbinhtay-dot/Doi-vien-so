@@ -11,6 +11,7 @@ import { ROLE_LABEL, type StudentPrivate, type AuditLog, type ClassAssignment, t
 import { REPORT_COLUMNS, type CalcType } from '../data/criteria';
 import { ALL_SHEETS } from '../lib/importer';
 import { ExcelIO } from '../components/ExcelIO';
+import { TkbGridCard, SubjectsCard } from '../components/TkbGrid';
 import { KeyRound } from 'lucide-react';
 
 type Tab = 'tk' | 'lop' | 'tc' | 'tkb' | 'nam' | 'cfg' | 'xl' | 'log' | 'data';
@@ -44,7 +45,7 @@ function Accounts() {
         <thead><tr><th>Họ tên</th><th>Đăng nhập</th><th>Vai trò</th><th>Phân công</th><th>Trạng thái</th><th /></tr></thead>
         <tbody>{list.map(p => (
           <tr key={p.id}>
-            <td className="font-medium">{p.full_name}</td><td>{p.username}</td>
+            <td className="font-medium">{p.full_name}{p.short_name && <div className="text-xs text-slate-400">TKB: {p.short_name}</div>}</td><td>{p.username}</td>
             <td className="text-xs">{rolesOf(p.id).map(r => ROLE_LABEL[r]).join(', ') || '—'}</td>
             <td className="text-xs">{core.assignments.filter(a => a.user_id === p.id).map(a => `${AT_LABEL[a.assignment_type]} ${core.classes.find(c => c.id === a.class_id)?.class_name ?? ''}`).join(', ')}</td>
             <td><StatusBadge s={p.status === 'active' ? 'approved' : p.status === 'pending' ? 'pending' : 'rejected'} label={{ active: 'Hoạt động', pending: 'Chờ duyệt', disabled: 'Đã khóa' }[p.status]} /></td>
@@ -59,7 +60,7 @@ function Accounts() {
 
 function CreateUser({ onClose }: { onClose: () => void }) {
   const { db, reloadCore, toast } = useApp();
-  const [f, setF] = useState({ name: '', user: '', pass: '', phone: '' });
+  const [f, setF] = useState({ name: '', user: '', pass: '', phone: '', short: '' });
   const [roles, setRoles] = useState<Role[]>([]);
   const [busy, setBusy] = useState(false);
   const save = async () => {
@@ -68,7 +69,7 @@ function CreateUser({ onClose }: { onClose: () => void }) {
     if (!/^[a-z0-9._]{3,30}$/.test(u)) return toast('Tên đăng nhập 3–30 ký tự: chữ thường không dấu, số, dấu chấm, gạch dưới', 'err');
     if (f.pass.length < 6) return toast('Mật khẩu tối thiểu 6 ký tự', 'err');
     setBusy(true);
-    try { await db.rpc('admin_create_user', { p_username: u, p_password: f.pass, p_full_name: f.name.trim(), p_roles: roles, p_phone: f.phone || null }); await reloadCore(); toast('Đã tạo tài khoản. Bấm “Phân quyền” để phân lớp.'); onClose(); }
+    try { const id = await db.rpc<string>('admin_create_user', { p_username: u, p_password: f.pass, p_full_name: f.name.trim(), p_roles: roles, p_phone: f.phone || null }); if (f.short.trim()) await db.update('profiles', id, { short_name: f.short.trim() }); await reloadCore(); toast('Đã tạo tài khoản. Bấm “Phân quyền” để phân lớp.'); onClose(); }
     catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(false); }
   };
   return (
@@ -77,6 +78,7 @@ function CreateUser({ onClose }: { onClose: () => void }) {
         <label className="fld">Tên đăng nhập<input value={f.user} autoCapitalize="none" onChange={e => setF({ ...f, user: e.target.value })} placeholder="vd nguyenvanan" /></label>
         <label className="fld">Mật khẩu ban đầu<input value={f.pass} onChange={e => setF({ ...f, pass: e.target.value })} /></label>
         <label className="fld">Số điện thoại<input inputMode="tel" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></label>
+        <label className="fld">Tên trong thời khóa biểu (vd T.Toàn)<input value={f.short} onChange={e => setF({ ...f, short: e.target.value })} /></label>
         <div className="grid grid-cols-2 gap-2">{ROLES.map(r => <label key={r} className="flex items-center gap-2 rounded-lg border p-2 text-sm"><input type="checkbox" checked={roles.includes(r)} onChange={() => setRoles(s => s.includes(r) ? s.filter(x => x !== r) : [...s, r])} />{ROLE_LABEL[r]}</label>)}</div>
       </div>
     </Modal>
@@ -87,12 +89,13 @@ function UserModal({ p, onClose }: { p: Profile; onClose: () => void }) {
   const { db, core, reloadCore, toast, session } = useApp();
   const [roles, setRoles] = useState<Role[]>(core.userRoles.filter(r => r.user_id === p.id).map(r => r.role));
   const [status, setStatus] = useState(p.status);
+  const [shortName, setShortName] = useState(p.short_name ?? '');
   const [na, setNa] = useState<{ type: ClassAssignment['assignment_type']; class_id: string; weekday: string; session: string }>({ type: 'codo', class_id: '', weekday: '', session: '' });
   const asg = core.assignments.filter(a => a.user_id === p.id);
   const save = async () => {
     try {
       if (p.id === session!.profile.id && !roles.includes('admin')) throw new Error('Không thể tự bỏ quyền Admin của chính mình');
-      await db.update('profiles', p.id, { status });
+      await db.update('profiles', p.id, { status, short_name: shortName.trim() || null });
       const cur = core.userRoles.filter(r => r.user_id === p.id);
       for (const r of cur) if (!roles.includes(r.role)) await db.remove('user_roles', r.id!);
       const add = roles.filter(r => !cur.some(c => c.role === r));
@@ -116,6 +119,7 @@ function UserModal({ p, onClose }: { p: Profile; onClose: () => void }) {
   return (
     <Modal open onClose={onClose} wide title={`Phân quyền: ${p.full_name}`} footer={<><Btn kind="outline" onClick={resetPw}><KeyRound className="h-4 w-4" />Đặt lại mật khẩu</Btn><Btn onClick={save}><Save className="h-4 w-4" />Lưu</Btn></>}>
       <div className="space-y-4">
+        <label className="fld">Tên trong thời khóa biểu (tên ngắn, vd T.Toàn; nhiều tên cách nhau dấu phẩy)<input value={shortName} onChange={e => setShortName(e.target.value)} /></label>
         <label className="fld">Trạng thái<select value={status} onChange={e => setStatus(e.target.value as Profile['status'])}><option value="pending">Chờ duyệt</option><option value="active">Hoạt động</option><option value="disabled">Khóa</option></select></label>
         <div><p className="mb-2 text-sm font-medium text-slate-600">Vai trò</p><div className="grid gap-2 sm:grid-cols-2">
           {ROLES.map(r => <label key={r} className="flex items-center gap-2 rounded-lg border p-2 text-sm"><input type="checkbox" checked={roles.includes(r)} onChange={() => setRoles(s => s.includes(r) ? s.filter(x => x !== r) : [...s, r])} />{ROLE_LABEL[r]}</label>)}
@@ -396,6 +400,8 @@ function TimetableAdmin() {
   };
   const set = (k: string, f: 'subject_id' | 'teacher_id', v: string) => setGrid(g => ({ ...g, [k]: { ...(g[k] ?? { subject_id: '', teacher_id: '' }), [f]: v } }));
   return (
+    <>
+    <TkbGridCard onDone={reload} />
     <Card title="Thời khóa biểu" action={<Btn onClick={save}><Save className="h-4 w-4" />Lưu TKB</Btn>}>
       <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-3"><span className="text-sm font-medium text-slate-600">Excel TKB (tất cả các lớp):</span><ExcelIO sheets={['TKB']} label="thời khóa biểu" onDone={reload} /></div>
       <div className="mb-3 flex flex-wrap gap-2">
@@ -410,8 +416,10 @@ function TimetableAdmin() {
             <td key={d} className="min-w-36"><select className="mb-1 w-full py-1 text-xs" value={v?.subject_id ?? ''} onChange={e => set(k, 'subject_id', e.target.value)}><option value="">— Môn —</option>{core.subjects.map(s => <option key={s.id} value={s.id}>{s.subject_name}</option>)}</select>
               <select className="w-full py-1 text-xs" value={v?.teacher_id ?? ''} onChange={e => set(k, 'teacher_id', e.target.value)}><option value="">— GV —</option>{teachers.map(t => <option key={t.id} value={t.id}>{t.full_name}</option>)}</select></td>); })}</tr>))}</tbody>
       </table></div>}
-      <p className="mt-2 text-xs text-slate-500">Hệ thống tự tạo lịch tiết học (trạng thái “chưa chấm”) từ thời khóa biểu. TKB cũ được giữ cho các tuần đã qua.</p>
+      <p className="mt-2 text-xs text-slate-500">Hệ thống tự tạo lịch tiết học (trạng thái “chưa chấm”) từ thời khóa biểu – trừ các môn không chấm sổ TDTH (SHDC, SHL). TKB cũ được giữ cho các tuần đã qua.</p>
     </Card>
+    <SubjectsCard />
+    </>
   );
 }
 

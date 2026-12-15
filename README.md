@@ -74,7 +74,17 @@ Huy hiệu Đội: `web/public/brand/huy-hieu-doi.png` (cắt từ ảnh nhà tr
 - Admin **đặt lại mật khẩu** cho người quên (Tài khoản › Phân quyền).
 - **Máy chủ đang dùng cần chạy `supabase/supabase_update_1_3.sql`** (sau 1.2).
 
-## 9. Bộ kiểm thử nghiệm thu
+## 9. Cập nhật 1.4 (15/12/2026) – Thời khóa biểu theo mẫu trường
+- *Quản trị › Thời khóa biểu › Nhập TKB*: chọn file **Buổi sáng** (khối 7, 9) và **Buổi chiều** (khối 6, 8) đúng mẫu trường (hàng: Thứ – Tiết; cột: lớp; ô: “Môn - Tên GV”; “x” = không có tiết).
+- Môn viết tắt được chuẩn hóa (AV → Tiếng Anh, MT → Mĩ thuật, TNHN/TN-HN → Hoạt động trải nghiệm, hướng nghiệp…); **KHTN tách Sinh / Lí / Hóa**.
+- **SHDC, SHL** lưu trên TKB nhưng **không chấm sổ TDTH** (bật/tắt “chấm TDTH” từng môn trong mục Môn học).
+- Tên giáo viên trên TKB ghép với tài khoản qua trường **“Tên trong TKB”** (tự ghép theo tên gọi nếu duy nhất; tên chưa ghép thì chọn tài khoản hoặc tạo nhanh tài khoản mới). Ghép một lần, lần sau tự nhận.
+- Cảnh báo giáo viên dạy 2 lớp cùng giờ. TKB áp dụng từ 14/12/2026 (nhà trường chọn).
+- **Xuất TKB buổi sáng / buổi chiều** ra đúng mẫu để in, sửa và nhập lại.
+- Cờ đỏ: danh sách lớp tự lọc theo buổi học; buổi mặc định theo giờ hiện tại.
+- **Máy chủ chạy thêm `supabase/supabase_update_1_4.sql`.**
+
+## 10. Bộ kiểm thử nghiệm thu
 | Mã | Kết quả |
 |---|---|
 | TC01–TC07 | Tự động (`npx vitest run`) – đạt |

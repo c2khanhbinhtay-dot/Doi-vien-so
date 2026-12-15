@@ -16,7 +16,9 @@ export async function ensureLessons(db: Db, from: string, to: string, filter: { 
   const q: { eq?: Record<string, unknown>; in?: Record<string, unknown[]> } = {};
   if (filter.teacherId) q.eq = { teacher_id: filter.teacherId };
   if (filter.classIds) q.in = { class_id: filter.classIds };
-  const tts = await db.list<Timetable>('timetables', q);
+  const all = await db.list<Timetable>('timetables', q);
+  const noGrade = new Set((await db.list<{ id: string; graded?: boolean }>('subjects')).filter(s => s.graded === false).map(s => s.id));
+  const tts = all.filter(t => !noGrade.has(t.subject_id)); // SHDC, SHL… không tạo tiết chấm sổ TDTH
   if (!tts.length) return 0;
   const existing = await db.list<LessonRecord>('lesson_records', { ...q, gte: { lesson_date: from }, lte: { lesson_date: to } });
   const key = (c: string, d: string, s: string, p: number) => `${c}|${d}|${s}|${p}`;

@@ -15,8 +15,8 @@ export interface SchoolYear { id: string; name: string; start_date: string; end_
 export interface Week { id: string; school_year_id: string; week_number: number; start_date: string; end_date: string; locked: boolean }
 export interface ClassRow { id: string; school_year_id: string; class_name: string; grade: number; homeroom_teacher_id: string | null; active: boolean }
 export interface Student { id: string; class_id: string; full_name: string; code?: string | null; gender?: string | null; active: boolean }
-export interface Subject { id: string; subject_name: string }
-export interface Profile { id: string; full_name: string; username: string; phone?: string | null; status: 'pending' | 'active' | 'disabled'; created_at?: string }
+export interface Subject { id: string; subject_name: string; graded?: boolean }
+export interface Profile { id: string; full_name: string; username: string; phone?: string | null; short_name?: string | null; status: 'pending' | 'active' | 'disabled'; created_at?: string }
 export interface UserRole { id?: string; user_id: string; role: Role }
 export type AssignmentType = 'gvcn' | 'gvbm' | 'codo' | 'bcs';
 export interface ClassAssignment {

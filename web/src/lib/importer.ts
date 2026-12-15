@@ -44,6 +44,7 @@ const SHEETS = {
     { h: 'Mật khẩu ban đầu', w: 18, req: true, text: true, note: 'tối thiểu 6 ký tự; người dùng nên đổi sau lần đăng nhập đầu' },
     { h: 'Vai trò', w: 28, list: ['GVCN, GVBM', 'GVBM', 'Cờ đỏ', 'Ban cán sự', 'Liên đội trưởng', 'Tổng phụ trách'], note: 'nhiều vai trò cách nhau dấu phẩy' },
     { h: 'Số điện thoại', w: 15, text: true },
+    { h: 'Tên trong TKB', w: 18, note: 'tên ngắn ghi trên thời khóa biểu, vd T.Toàn; nhiều tên cách nhau dấu phẩy' },
   ] as Col[] },
   Lop: { title: 'Lớp học', file: 'Mau_nhap_lop', cols: [{ h: 'Tên lớp', w: 12, req: true, note: 'vd 6A (có thể ghi "Lớp 6A")' }, { h: 'Khối', w: 8, req: true, list: ['6', '7', '8', '9'] }, { h: 'Tên đăng nhập GVCN', w: 22, note: 'tài khoản GV đã có, hoặc có trong trang TaiKhoan cùng file' }, { h: 'Đang hoạt động', w: 14, list: ['x', ''], note: 'x = có' }] as Col[] },
   HocSinh: { title: 'Học sinh', file: 'Mau_nhap_hoc_sinh', cols: [
@@ -63,7 +64,7 @@ const SHEETS = {
 export type SheetKey = keyof typeof SHEETS;
 export const ALL_SHEETS = Object.keys(SHEETS) as SheetKey[];
 const GUIDE: Record<SheetKey, string> = {
-  TaiKhoan: 'Mỗi dòng một tài khoản. App TẠO tài khoản, đặt mật khẩu ban đầu và vai trò (đã kích hoạt, không cần duyệt). Tên đăng nhập đã có thì chỉ bổ sung vai trò, số điện thoại.',
+  TaiKhoan: 'Mỗi dòng một tài khoản. Cột "Tên trong TKB" là tên ngắn ghi trên thời khóa biểu (vd T.Toàn) để app tự ghép khi nhập TKB. App TẠO tài khoản, đặt mật khẩu ban đầu và vai trò (đã kích hoạt, không cần duyệt). Tên đăng nhập đã có thì chỉ bổ sung vai trò, số điện thoại.',
   Lop: 'Tên lớp (6A…9E), khối 6–9. Tên đăng nhập GVCN để gán chủ nhiệm.',
   HocSinh: 'Mỗi dòng một học sinh. Ngày sinh ghi dd/mm/yyyy. Trùng họ tên + mã trong cùng lớp thì chỉ cập nhật ngày sinh, nơi ở, số điện thoại. Thông tin cá nhân chỉ Tổng phụ trách, Liên đội trưởng và GVCN lớp xem được.',
   PhanCong: 'Gán tài khoản vào lớp: GVCN, GVBM (dạy thay), Cờ đỏ (lớp được trực), Ban cán sự (lớp của mình). App tự thêm vai trò tương ứng.',
@@ -91,7 +92,7 @@ export async function downloadTemplate(core: Core, db: Db, withData: boolean, on
   const data: Partial<Record<SheetKey, (string | number | null)[][]>> = {};
   const today = todayVN();
   if (withData) {
-    if (only.includes('TaiKhoan')) data.TaiKhoan = core.profiles.map(p => [p.full_name, p.username, '', core.userRoles.filter(r => r.user_id === p.id).map(r => ALL_ROLE_VI[r.role]).join(', '), p.phone ?? '']);
+    if (only.includes('TaiKhoan')) data.TaiKhoan = core.profiles.map(p => [p.full_name, p.username, '', core.userRoles.filter(r => r.user_id === p.id).map(r => ALL_ROLE_VI[r.role]).join(', '), p.phone ?? '', p.short_name ?? '']);
     if (only.includes('Lop')) data.Lop = core.classes.map(c => [c.class_name, c.grade, uname(c.homeroom_teacher_id), c.active ? 'x' : '']);
     if (only.includes('HocSinh') && core.classes.length) {
       const st = await db.list<Student>('students', { in: { class_id: core.classes.map(c => c.id) }, eq: { active: true } });
@@ -108,7 +109,7 @@ export async function downloadTemplate(core: Core, db: Db, withData: boolean, on
     if (only.includes('MonHoc')) data.MonHoc = core.subjects.map(s => [s.subject_name]);
     if (only.includes('TieuChi')) data.TieuChi = core.criteria.map(c => { const gr = core.groups.find(x => x.id === c.group_id); return [c.code, c.name, gr?.code ?? '', gr?.name ?? '', SRC_VI[c.source], CALC_VI[c.calculation_type], c.deduction_rate, c.min_deduction, c.max_deduction, c.unit, c.max_per_session, c.requires_evidence ? 'x' : '', c.gvbm_can_record ? 'x' : '', c.active ? 'x' : '', c.note ?? '']; });
   } else {
-    data.TaiKhoan = [['Nguyễn Văn An (dòng mẫu – xóa đi)', 'nguyenvanan', '123456', 'GVCN, GVBM', '0912345678']];
+    data.TaiKhoan = [['Nguyễn Văn An (dòng mẫu – xóa đi)', 'nguyenvanan', '123456', 'GVCN, GVBM', '0912345678', 'An']];
     data.Lop = [['6A', 6, '', 'x']];
     data.HocSinh = [['6A', 'Trần Thị Bình (dòng mẫu – xóa đi)', 'HS001', 'Nữ', '05/09/2014', 'Ấp Đá Bạc, xã Đá Bạc, tỉnh Cà Mau', '0987654321']];
     data.PhanCong = [['codo1', 'Cờ đỏ', '6A', '', 'Sáng']];
@@ -150,7 +151,7 @@ export async function downloadTemplate(core: Core, db: Db, withData: boolean, on
 export interface ImportIssue { sheet: string; row: number; msg: string }
 export interface ImportPlan {
   issues: ImportIssue[];
-  accounts: { username: string; full_name: string; password: string; roles: Role[]; phone: string | null; existingId?: string }[];
+  accounts: { username: string; full_name: string; password: string; roles: Role[]; phone: string | null; short_name: string | null; existingId?: string }[];
   subjects: string[];
   groups: { code: string; name: string }[];
   classes: { name: string; grade: number; gvcn: string | null; active: boolean; id?: string }[];
@@ -204,7 +205,7 @@ export async function parseImport(file: File, core: Core, db: Db, only: SheetKey
     if (roleErr) { bad('TaiKhoan', r, `Vai trò "${roleErr}" không hợp lệ (GVCN, GVBM, Cờ đỏ, Ban cán sự, Liên đội trưởng, Tổng phụ trách)`); continue; }
     if (ex) bad('TaiKhoan', r, `Cảnh báo: "${u}" đã có – chỉ bổ sung vai trò/số điện thoại, không đổi mật khẩu`);
     else newUsers.add(u);
-    plan.accounts.push({ username: u, full_name: v[0].trim(), password: v[2], roles, phone: v[4] ? cleanPhone(v[4]) : null, existingId: ex?.id });
+    plan.accounts.push({ username: u, full_name: v[0].trim(), password: v[2], roles, phone: v[4] ? cleanPhone(v[4]) : null, short_name: v[5]?.trim() || null, existingId: ex?.id });
   }
   const user = (name: string): { id: string } | undefined => {
     const u = name.trim().toLowerCase(); const p = core.profiles.find(x => x.username === u);
@@ -317,10 +318,11 @@ export async function applyImport(plan: ImportPlan, core: Core, db: Db, ttFrom: 
   for (const a of plan.accounts) {
     if (a.existingId) {
       for (const ro of a.roles) await addRole(a.existingId, ro);
-      if (a.phone) await db.update<Profile>('profiles', a.existingId, { phone: a.phone });
+      if (a.phone || a.short_name) await db.update<Profile>('profiles', a.existingId, { ...(a.phone ? { phone: a.phone } : {}), ...(a.short_name ? { short_name: a.short_name } : {}) });
       idOf.set(a.username, a.existingId);
     } else {
       const id = await db.rpc<string>('admin_create_user', { p_username: a.username, p_password: a.password, p_full_name: a.full_name, p_roles: a.roles, p_phone: a.phone });
+      if (a.short_name) await db.update<Profile>('profiles', id, { short_name: a.short_name });
       idOf.set(a.username, id); a.roles.forEach(role => roles.push({ user_id: id, role })); created++;
     }
   }

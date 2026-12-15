@@ -5,7 +5,7 @@ import { submitViolations, isLocked, type NewViolation } from '../lib/service';
 import { computeDeduction, fmt } from '../lib/scoring';
 import { Btn, Card, Empty, Modal, PageHead, Seg, Spinner, StatusBadge, Badge } from '../components/ui';
 import { todayVN, viDate, weekday, addDays, dayLabel } from '../lib/dates';
-import type { Criterion, DisciplineRecord, Session, Student, ClassRow } from '../types';
+import type { Criterion, DisciplineRecord, Session, Student, ClassRow, Timetable } from '../types';
 
 interface Inspection { id: string; class_id: string; inspect_date: string; session: Session; inspector_id: string; violation_count: number }
 
@@ -13,17 +13,24 @@ export default function NeNep() {
   const app = useApp();
   const { db, core, session, isAdmin } = app;
   const [date, setDate] = useState(todayVN());
-  const [ses, setSes] = useState<Session>('sang');
+  const [ses, setSes] = useState<Session>(() => (Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: 'numeric', hour12: false }).format(new Date())) >= 12 ? 'chieu' : 'sang'));
+  const [tts] = useLoad(() => db.list<Timetable>('timetables'), []);
   const [open, setOpen] = useState<ClassRow | null>(null);
   const [hist, setHist] = useState<ClassRow | null>(null);
   const uidv = session!.profile.id;
 
+  // Buổi học của từng lớp lấy từ thời khóa biểu (sáng: khối 7, 9; chiều: khối 6, 8). Lớp chưa có TKB hiện ở cả hai buổi.
+  const studies = useMemo(() => {
+    const m = new Map<string, Set<Session>>();
+    (tts ?? []).filter(t => t.effective_from <= date && (!t.effective_to || t.effective_to >= date)).forEach(t => { if (!m.has(t.class_id)) m.set(t.class_id, new Set()); m.get(t.class_id)!.add(t.session); });
+    return (cid: string) => !m.has(cid) || m.get(cid)!.has(ses);
+  }, [tts, date, ses]);
   const classes = useMemo(() => {
-    if (isAdmin) return core.classes.filter(c => c.active);
+    if (isAdmin) return core.classes.filter(c => c.active && studies(c.id));
     const wd = weekday(date);
     const ids = new Set(core.assignments.filter(a => a.user_id === uidv && a.assignment_type === 'codo' && a.valid_from <= date && (!a.valid_to || a.valid_to >= date) && (a.weekday === null || a.weekday === wd) && (a.session === null || a.session === ses)).map(a => a.class_id));
-    return core.classes.filter(c => ids.has(c.id));
-  }, [core, isAdmin, uidv, date, ses]);
+    return core.classes.filter(c => ids.has(c.id) && studies(c.id));
+  }, [core, isAdmin, uidv, date, ses, studies]);
 
   const [state, reload] = useLoad(async () => {
     const [recs, insp] = await Promise.all([

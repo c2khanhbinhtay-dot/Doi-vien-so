@@ -51,7 +51,7 @@ function match(row: Record<string, unknown>, q?: Query) {
 }
 
 // ---------------------------------------------------------------- LOCAL
-const LS_KEY = 'doivienso_db_v4'; // v4: điểm cộng, thông tin HS, cột mẫu tổng hợp
+const LS_KEY = 'doivienso_db_v5'; // v4: điểm cộng, thông tin HS, cột mẫu tổng hợp
 const LS_SESSION = 'doivienso_session_v1';
 type Tables = Record<string, Record<string, unknown>[]>;
 

@@ -5,7 +5,7 @@ SetCompressor /SOLID lzma
 
 !define APPNAME "Đội viên số"
 !define APPDIR "DoiVienSo"
-!define VERSION "1.3.0"
+!define VERSION "1.4.0"
 !define EXE "DoiVienSo.exe"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPDIR}"
 
@@ -15,7 +15,7 @@ InstallDir "$LOCALAPPDATA\Programs\${APPDIR}"
 InstallDirRegKey HKCU "Software\${APPDIR}" "InstallDir"
 RequestExecutionLevel user
 BrandingText "Liên đội Trường THCS 1 Đá Bạc"
-VIProductVersion "1.3.0.0"
+VIProductVersion "1.4.0.0"
 VIAddVersionKey /LANG=1066 "ProductName" "Doi Vien So"
 VIAddVersionKey /LANG=1066 "FileDescription" "Cai dat Doi Vien So"
 VIAddVersionKey /LANG=1066 "FileVersion" "${VERSION}"

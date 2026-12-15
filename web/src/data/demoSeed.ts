@@ -56,6 +56,7 @@ export function buildDemoSeed(): Record<string, Row[]> {
   user('ldt', 'Liên đội trưởng (mẫu)', ['ldt']);
   const teacherNames = ['Nguyễn Văn An', 'Trần Thị Bình', 'Lê Minh Châu', 'Phạm Thị Dung', 'Huỳnh Văn Em', 'Võ Thị Giang', 'Đặng Quốc Hải', 'Bùi Thị Hoa', 'Đỗ Văn Khoa', 'Ngô Thị Lan', 'Dương Văn Minh', 'Lý Thị Ngọc', 'Trương Văn Phát', 'Mai Thị Quyên', 'Hồ Văn Sang', 'Tạ Thị Thảo', 'Lâm Văn Tùng', 'Châu Thị Uyên', 'Phan Văn Vinh'];
   const teachers = teacherNames.map((nm, i) => user(`gv${String(i + 1).padStart(2, '0')}`, nm, ['gvcn', 'gvbm']));
+  teachers.forEach(t => { t.short_name = String(t.full_name).split(' ').pop(); });
   const codo = [user('codo1', 'Cờ đỏ 1 (mẫu)', ['codo']), user('codo2', 'Cờ đỏ 2 (mẫu)', ['codo'])];
 
   // Lớp
@@ -81,7 +82,7 @@ export function buildDemoSeed(): Record<string, Row[]> {
       const periods = wd === 6 ? 4 : 5;
       for (let p = 1; p <= periods; p++) {
         const ti = (ci + p + wd) % teachers.length;
-        push('timetables', { id: id('tt'), class_id: c.id, teacher_id: teachers[ti].id, subject_id: subjects[ti % subjects.length].id, weekday: wd, session: 'sang', period_number: p, effective_from: '2026-09-07', effective_to: null });
+        push('timetables', { id: id('tt'), class_id: c.id, teacher_id: teachers[ti].id, subject_id: subjects[ti % subjects.length].id, weekday: wd, session: [7, 9].includes(c.grade as number) ? 'sang' : 'chieu', period_number: p, effective_from: '2026-09-07', effective_to: null });
       }
     }
   });
@@ -102,7 +103,7 @@ export function buildDemoSeed(): Record<string, Row[]> {
       if (status !== 'graded') score = 0;
       push('lesson_records', {
         id: id('ls'), class_id: tt.class_id, teacher_id: tt.teacher_id, subject_id: tt.subject_id, timetable_id: tt.id,
-        lesson_date: d, session: 'sang', period_number: tt.period_number, score, status, is_counted: status === 'graded',
+        lesson_date: d, session: tt.session, period_number: tt.period_number, score, status, is_counted: status === 'graded',
         strengths: status === 'graded' && score >= 9 ? 'Lớp tập trung, phát biểu xây dựng bài tốt.' : null,
         weaknesses: status === 'graded' && score < 8 ? 'Một số học sinh mất trật tự, chưa chuẩn bị bài.' : null,
         recommendation: null, submitted_at: status === 'graded' ? now : null, created_at: now,
@@ -121,7 +122,7 @@ export function buildDemoSeed(): Record<string, Row[]> {
         const st = d === today ? 'submitted' : r() < 0.06 ? 'disputed' : 'approved';
         push('discipline_records', {
           id: id('dr'), class_id: c.id, student_id: null, criterion_id: cr.id, recorded_by: codo[(c.grade as number) <= 7 ? 0 : 1].id,
-          occurrence_date: d, session: 'sang', quantity: qty, chosen_value: chosen, base_record_id: null,
+          occurrence_date: d, session: [7, 9].includes(c.grade as number) ? 'sang' : 'chieu', quantity: qty, chosen_value: chosen, base_record_id: null,
           unit_deduction: ded.unit, total_deduction: ded.total, description: null, source: 'codo', lesson_record_id: null,
           status: st, created_at: now, reviewed_by: null, reviewed_at: null,
         });
