@@ -1,7 +1,7 @@
 // Dựng nội dung báo cáo (bảng xếp hạng, nhận xét tuần) từ dữ liệu đã xác nhận.
 import type { Core } from './app';
 import { getTdthFactor, computeMonthScores, computePeriodScores, fmt, round, sortByRank, OFFICIAL_STATUSES, type ClassScore } from './scoring';
-import type { DisciplineRecord, LessonRecord, Plan, Week, WeeklyReportContent } from '../types';
+import type { BonusPoint, DisciplineRecord, LessonRecord, Plan, Week, WeeklyReportContent } from '../types';
 import type { DocModel } from './export';
 import { viDate, todayVN } from './dates';
 import { weekLabel } from '../components/WeekPicker';
@@ -19,10 +19,10 @@ export function weekRankingDoc(core: Core, w: Week, scores: ClassScore[], disc: 
     sections: [
       { heading: 'I. Bảng xếp hạng', sheetName: 'Xep hang', table: {
         columns: [{ header: 'Hạng', width: 7, align: 'center' }, { header: 'Lớp', width: 8, align: 'center' }, { header: 'Điểm trừ nề nếp', width: 11, numeric: true }, { header: 'Điểm nề nếp', width: 11, numeric: true },
-          { header: 'Số tiết đã chấm', width: 10, align: 'center' }, { header: 'TB TDTH', width: 10, numeric: true }, { header: `TDTH × ${getTdthFactor()}`, width: 10, numeric: true }, { header: 'Tổng điểm tuần', width: 12, numeric: true }, { header: 'Tiết chưa chấm', width: 10, align: 'center' }],
-        rows: rows.map(s => [s.rank ?? '—', s.class_name, s.discipline_total, s.nenep_score, s.lesson_count, s.lesson_average, s.tdth_score, s.total, s.missing_count]),
+          { header: 'Số tiết đã chấm', width: 10, align: 'center' }, { header: 'TB TDTH', width: 10, numeric: true }, { header: `TDTH × ${getTdthFactor()}`, width: 10, numeric: true }, { header: 'Điểm đặc thù', width: 9, numeric: true }, { header: 'Điểm cộng', width: 9, numeric: true }, { header: 'Tổng điểm tuần', width: 12, numeric: true }, { header: 'Tiết chưa chấm', width: 10, align: 'center' }],
+        rows: rows.map(s => [s.rank ?? '—', s.class_name, s.discipline_total, s.nenep_score, s.lesson_count, s.lesson_average, s.tdth_score, s.dac_thu || null, s.cong || null, s.total, s.missing_count]),
       } },
-      { paragraphs: [`Công thức: Điểm tuần = ${core.configs.find(c => c.config_key === 'diem_nen_tuan')?.config_value.value ?? 100} − tổng điểm trừ nề nếp đã xác nhận + (Σ điểm tiết đã chấm ÷ số tiết đã chấm) × ${getTdthFactor()}. Lớp bằng điểm xếp đồng hạng. Tiết chưa chấm, tiết hủy không tính vào mẫu số.`] },
+      { paragraphs: [`Công thức: Điểm tuần = ${core.configs.find(c => c.config_key === 'diem_nen_tuan')?.config_value.value ?? 100} − tổng điểm trừ nề nếp đã xác nhận + (Σ điểm tiết đã chấm ÷ số tiết đã chấm) × ${getTdthFactor()} + điểm đặc thù + điểm cộng. Lớp bằng điểm xếp đồng hạng. Tiết chưa chấm, tiết hủy không tính vào mẫu số.`] },
       { heading: 'II. Chi tiết vi phạm đã xác nhận', sheetName: 'Chi tiet vi pham', table: {
         columns: [{ header: 'Lớp', width: 7, align: 'center' }, { header: 'Ngày', width: 10, align: 'center' }, { header: 'Mã', width: 8 }, { header: 'Nội dung vi phạm', width: 40 }, { header: 'SL', width: 6, align: 'center' }, { header: 'Điểm trừ', width: 9, numeric: true }],
         rows: official.map(d => [cn(d.class_id), viDate(d.occurrence_date), crit(d.criterion_id)?.code ?? '', crit(d.criterion_id)?.name ?? '', d.quantity, d.total_deduction]),
@@ -35,8 +35,8 @@ export function weekRankingDoc(core: Core, w: Week, scores: ClassScore[], disc: 
   };
 }
 
-export function monthRankingDoc(core: Core, label: string, weeks: Week[], disc: DisciplineRecord[], lessons: LessonRecord[], base: number): DocModel {
-  const rows = sortByRank(computeMonthScores({ classes: core.classes, discipline: disc, lessons, weeks, base }));
+export function monthRankingDoc(core: Core, label: string, weeks: Week[], disc: DisciplineRecord[], lessons: LessonRecord[], base: number, bonuses: BonusPoint[] = []): DocModel {
+  const rows = sortByRank(computeMonthScores({ classes: core.classes, discipline: disc, lessons, weeks, base, bonuses }));
   return {
     title: 'Bảng tổng hợp thi đua tháng', subtitle: `${label} – năm học ${core.year?.name ?? ''}`, landscape: true, signers: ['NGƯỜI TỔNG HỢP', 'TỔNG PHỤ TRÁCH ĐỘI'],
     sections: [{ heading: 'Bảng xếp hạng tháng (điểm tháng = trung bình điểm các tuần)', sheetName: 'Xep hang thang', table: {
@@ -48,7 +48,7 @@ export function monthRankingDoc(core: Core, label: string, weeks: Week[], disc: 
 }
 
 /** Sinh dự thảo nhận xét tuần CHỈ từ số liệu đã xác nhận (không suy đoán). */
-export function draftWeeklyReport(core: Core, w: Week, cur: { discipline: DisciplineRecord[]; lessons: LessonRecord[] }, prev: { discipline: DisciplineRecord[]; lessons: LessonRecord[] } | null, prevWeek: Week | null, base: number, plans: Plan[]): WeeklyReportContent {
+export function draftWeeklyReport(core: Core, w: Week, cur: { discipline: DisciplineRecord[]; lessons: LessonRecord[]; bonuses?: BonusPoint[] }, prev: { discipline: DisciplineRecord[]; lessons: LessonRecord[]; bonuses?: BonusPoint[] } | null, prevWeek: Week | null, base: number, plans: Plan[]): WeeklyReportContent {
   const s = computePeriodScores({ classes: core.classes, ...cur, from: w.start_date, to: w.end_date, base });
   const ranked = sortByRank(s).filter(x => x.rank !== null);
   const off = cur.discipline.filter(d => (OFFICIAL_STATUSES as readonly string[]).includes(d.status) && d.total_deduction > 0);

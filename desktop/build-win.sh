@@ -12,5 +12,5 @@ node set-icon.mjs "release/win-unpacked/Doi Vien So.exe" icon.ico
 mv "release/win-unpacked/Doi Vien So.exe" release/win-unpacked/DoiVienSo.exe
 N=$(ls -d ~/.cache/electron-builder/nsis-3.0.4.1/nsis-*/ | head -1)
 NSISDIR=$N "$N/linux/makensis" -V2 installer.nsi
-(cd release && rm -rf DoiVienSo && cp -r win-unpacked DoiVienSo && zip -qr9 DoiVienSo-Portable-1.2.1.zip DoiVienSo)
+(cd release && rm -rf DoiVienSo && cp -r win-unpacked DoiVienSo && zip -qr9 DoiVienSo-Portable-1.3.0.zip DoiVienSo)
 ls -la release/*.exe release/*.zip

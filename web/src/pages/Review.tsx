@@ -7,15 +7,16 @@ import { Btn, Card, Empty, PageHead, Seg, Spinner, StatusBadge, Badge } from '..
 import { EvidenceThumbs } from './NeNep';
 import { weekLabel } from '../components/WeekPicker';
 import { todayVN, viDate, viDateTime, addDays } from '../lib/dates';
-import type { Appeal, DisciplineRecord, LessonRecord } from '../types';
+import type { Appeal, DisciplineRecord, LessonRecord, BonusPoint, Week } from '../types';
+import { WeekPicker } from '../components/WeekPicker';
 
 export default function Review() {
-  const [tab, setTab] = useState<'duyet' | 'gt' | 'khoa' | 'dacbiet'>('duyet');
+  const [tab, setTab] = useState<'duyet' | 'gt' | 'cong' | 'khoa' | 'dacbiet'>('duyet');
   return (
     <div>
       <PageHead title="Duyệt điểm & giải trình" sub="Chỉ bản ghi đã xác nhận mới được tính vào điểm chính thức" icon={<ShieldCheck className="h-5 w-5" />} />
-      <Seg value={tab} onChange={setTab} options={[['duyet', 'Chờ duyệt'], ['gt', 'Giải trình'], ['khoa', 'Khóa tuần'], ['dacbiet', 'Ghi gian lận']]} />
-      <div className="mt-4">{tab === 'duyet' ? <Pending /> : tab === 'gt' ? <Appeals /> : tab === 'khoa' ? <Locking /> : <Fraud />}</div>
+      <Seg value={tab} onChange={setTab} options={[['duyet', 'Chờ duyệt'], ['gt', 'Giải trình'], ['cong', 'Điểm đặc thù / cộng'], ['khoa', 'Khóa tuần'], ['dacbiet', 'Ghi gian lận']]} />
+      <div className="mt-4">{tab === 'duyet' ? <Pending /> : tab === 'gt' ? <Appeals /> : tab === 'cong' ? <Bonus /> : tab === 'khoa' ? <Locking /> : <Fraud />}</div>
     </div>
   );
 }
@@ -155,6 +156,59 @@ function Fraud() {
       <label className="fld mt-3">Ghi chú<textarea rows={2} value={note} onChange={e => setNote(e.target.value)} /></label>
       <div className="mt-3 flex items-center justify-between"><span className="text-sm">Lớp {className(classId)} • trừ: <b className="text-doi-red">{calc ? fmt(calc.total) : '—'}</b> (gấp {fraud?.deduction_rate} lần)</span>
         <Btn kind="red" busy={busy} disabled={!base} onClick={save}>Ghi nhận</Btn></div>
+    </Card>
+  );
+}
+
+function Bonus() {
+  const { db, core, session, toast, currentWeek } = useApp();
+  const [week, setWeek] = useState<Week | null>(currentWeek);
+  const [form, setForm] = useState<Record<string, { dac: string; cong: string; reason: string }>>({});
+  const [busy, setBusy] = useState(false);
+  const [rows, reload] = useLoad(async () => {
+    if (!week) return [];
+    const r = await db.list<BonusPoint>('bonus_points', { eq: { week_start: week.start_date } });
+    const f: typeof form = {};
+    core.classes.forEach(c => {
+      const d = r.find(x => x.class_id === c.id && x.kind === 'dac_thu'); const g = r.find(x => x.class_id === c.id && x.kind === 'cong');
+      f[c.id] = { dac: d ? String(d.points).replace('.', ',') : '', cong: g ? String(g.points).replace('.', ',') : '', reason: g?.reason ?? d?.reason ?? '' };
+    });
+    setForm(f); return r;
+  }, [week?.id]);
+  const locked = !!week?.locked;
+  const save = async () => {
+    if (!week || !rows) return;
+    setBusy(true);
+    try {
+      for (const c of core.classes) {
+        const v = form[c.id]; if (!v) continue;
+        for (const [kind, raw] of [['dac_thu', v.dac], ['cong', v.cong]] as const) {
+          const n = raw.trim() === '' ? 0 : Number(raw.replace(',', '.'));
+          if (Number.isNaN(n)) throw new Error(`Lớp ${c.class_name}: điểm không hợp lệ`);
+          const ex = rows.find(x => x.class_id === c.id && x.kind === kind);
+          if (n === 0) { if (ex) await db.remove('bonus_points', ex.id); continue; }
+          if (!v.reason.trim()) throw new Error(`Lớp ${c.class_name}: nhập lý do cho điểm ${kind === 'cong' ? 'cộng' : 'đặc thù'}`);
+          if (ex) { if (Number(ex.points) !== n || ex.reason !== v.reason.trim()) await db.update<BonusPoint>('bonus_points', ex.id, { points: n, reason: v.reason.trim() }); }
+          else await db.insert<BonusPoint>('bonus_points', { class_id: c.id, week_start: week.start_date, kind, points: n, reason: v.reason.trim(), created_by: session!.profile.id });
+        }
+      }
+      toast('Đã lưu điểm đặc thù / điểm cộng'); reload();
+    } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(false); }
+  };
+  const set = (id: string, k: 'dac' | 'cong' | 'reason', val: string) => setForm(f => ({ ...f, [id]: { ...(f[id] ?? { dac: '', cong: '', reason: '' }), [k]: val } }));
+  return (
+    <Card title="Điểm đặc thù và điểm cộng theo tuần" action={<WeekPicker value={week} onChange={setWeek} />}>
+      <p className="mb-3 text-sm text-slate-500">Điểm được cộng thẳng vào Tổng điểm tuần (cột “Điểm đặc thù”, “Điểm cộng” trong mẫu tổng hợp). Có thể nhập số âm cho điểm đặc thù. Bắt buộc ghi lý do; mọi thay đổi được ghi nhật ký.</p>
+      {locked && <p className="mb-3 rounded-lg bg-doi-sky px-3 py-2 text-sm text-doi-navy">Tuần đã khóa – mở khóa tuần nếu cần sửa.</p>}
+      {!rows ? <Spinner /> : <div className="overflow-x-auto"><table className="tbl">
+        <thead><tr><th>Lớp</th><th className="num">Điểm đặc thù</th><th className="num">Điểm cộng</th><th>Lý do</th></tr></thead>
+        <tbody>{core.classes.filter(c => c.active).map(c => { const v = form[c.id] ?? { dac: '', cong: '', reason: '' }; return (
+          <tr key={c.id}><td className="font-semibold">{c.class_name}</td>
+            <td><input inputMode="decimal" className="w-24 py-1 text-right" disabled={locked} value={v.dac} onChange={e => set(c.id, 'dac', e.target.value)} /></td>
+            <td><input inputMode="decimal" className="w-24 py-1 text-right" disabled={locked} value={v.cong} onChange={e => set(c.id, 'cong', e.target.value)} /></td>
+            <td><input className="w-full min-w-48 py-1" disabled={locked} value={v.reason} placeholder="vd: Đạt giải Nhất hội thi…" onChange={e => set(c.id, 'reason', e.target.value)} /></td></tr>); })}</tbody>
+      </table></div>}
+      <div className="mt-3 flex justify-end"><Btn busy={busy} disabled={locked} onClick={save}><Check className="h-4 w-4" />Lưu</Btn></div>
     </Card>
   );
 }

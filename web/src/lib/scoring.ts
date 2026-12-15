@@ -1,12 +1,13 @@
 // ===================== BỘ TÍNH ĐIỂM CHÍNH THỨC =====================
 // Điểm tuần  = Điểm nền nề nếp (100) − Σ điểm trừ đã xác nhận + TDTH tuần × hệ số (mặc định 10)
 // TDTH tuần  = Σ điểm các tiết ĐÃ CHẤM trong tuần / số tiết đã chấm  (không lấy TB của TB ngày)
+// + Điểm đặc thù + Điểm cộng (Tổng phụ trách nhập theo tuần)
 // Điểm tháng = trung bình cộng Điểm tuần của các tuần thuộc tháng
 // Đồng điểm (làm tròn 2 chữ số) → đồng hạng (1, 1, 3 …)
 // Chỉ bản ghi vi phạm 'approved' hoặc 'locked' được tính.
 // Tiết 'pending' (chưa chấm), 'cancelled', 'not_held' không vào mẫu số.
 
-import type { Criterion, DisciplineRecord, LessonRecord, ClassRow, Week } from '../types';
+import type { Criterion, DisciplineRecord, LessonRecord, ClassRow, Week, BonusPoint } from '../types';
 
 /** Hệ số nhân điểm TDTH (mặc định 10) – Admin cấu hình được (scoring_configs.tdth_he_so) */
 let tdthFactor = 10;
@@ -72,6 +73,7 @@ export interface ClassScore {
   nenep_score: number;
   lesson_sum: number; lesson_count: number; missing_count: number;
   lesson_average: number | null; tdth_score: number | null;
+  dac_thu: number; cong: number;
   total: number | null; rank: number | null;
 }
 
@@ -92,7 +94,7 @@ export function inRange(d: string, from: string, to: string) { return d >= from 
 
 export function computePeriodScores(opts: {
   classes: ClassRow[]; discipline: DisciplineRecord[]; lessons: LessonRecord[];
-  from: string; to: string; base: number; today?: string; factor?: number;
+  from: string; to: string; base: number; today?: string; factor?: number; bonuses?: BonusPoint[];
 }): ClassScore[] {
   const { classes, discipline, lessons, from, to, base } = opts;
   const today = opts.today ?? new Date().toISOString().slice(0, 10);
@@ -108,6 +110,9 @@ export function computePeriodScores(opts: {
     const avg = cnt > 0 ? sum / cnt : null;
     const tdth = avg === null ? null : avg * factor;
     const nenep = base - dedTotal;
+    const bs = (opts.bonuses ?? []).filter(b => b.class_id === c.id && inRange(b.week_start, from, to));
+    const dac = bs.filter(b => b.kind === 'dac_thu').reduce((a, b) => a + Number(b.points), 0);
+    const cong = bs.filter(b => b.kind === 'cong').reduce((a, b) => a + Number(b.points), 0);
     return {
       class_id: c.id, class_name: c.class_name, grade: c.grade,
       discipline_total: round(dedTotal, 4), discipline_count: official.filter(r => r.total_deduction > 0).length,
@@ -118,7 +123,8 @@ export function computePeriodScores(opts: {
       missing_count: ls.filter(l => l.status === 'pending' && l.lesson_date <= today).length,
       lesson_average: avg === null ? null : round(avg, 4),
       tdth_score: tdth === null ? null : round(tdth, 4),
-      total: tdth === null ? null : round(nenep + tdth, 4),
+      dac_thu: round(dac, 4), cong: round(cong, 4),
+      total: tdth === null ? null : round(nenep + tdth + dac + cong, 4),
       rank: null,
     };
   });
@@ -139,7 +145,7 @@ export function weeksInMonth(weeks: Week[], year: number, month: number): Week[]
 }
 
 export function computeMonthScores(opts: {
-  classes: ClassRow[]; discipline: DisciplineRecord[]; lessons: LessonRecord[]; weeks: Week[]; base: number; today?: string; factor?: number;
+  classes: ClassRow[]; discipline: DisciplineRecord[]; lessons: LessonRecord[]; weeks: Week[]; base: number; today?: string; factor?: number; bonuses?: BonusPoint[];
 }): MonthScore[] {
   const perWeek = opts.weeks.map(w => computePeriodScores({ ...opts, from: w.start_date, to: w.end_date }));
   const rows: MonthScore[] = opts.classes.filter(c => c.active !== false).map(c => {

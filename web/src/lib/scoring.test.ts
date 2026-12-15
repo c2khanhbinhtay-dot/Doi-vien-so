@@ -76,6 +76,13 @@ describe('Công thức tổng tuần / tháng / xếp hạng', () => {
     // tuần 1: 96 + 90 = 186; tuần 2: 100 + 80 = 180 → tháng 183
     expect(m.week_totals).toEqual([186, 180]); expect(m.total).toBe(183);
   });
+  it('Điểm đặc thù và điểm cộng được cộng vào tổng tuần', () => {
+    const [r] = computePeriodScores({ ...W, classes: [cls('a')], discipline: [dis('a', '2026-12-08', 2)], lessons: [les('a', '2026-12-08', 'graded', 9)],
+      bonuses: [{ id: 'b1', class_id: 'a', week_start: '2026-12-07', kind: 'cong', points: 3, reason: null, created_by: 'u', created_at: '' },
+                { id: 'b2', class_id: 'a', week_start: '2026-12-07', kind: 'dac_thu', points: -1, reason: null, created_by: 'u', created_at: '' },
+                { id: 'b3', class_id: 'a', week_start: '2026-12-14', kind: 'cong', points: 9, reason: null, created_by: 'u', created_at: '' }] });
+    expect(r.cong).toBe(3); expect(r.dac_thu).toBe(-1); expect(r.total).toBe(98 + 90 + 3 - 1);
+  });
   it('Mất trật tự đầu giờ: nhắc 4 lần vẫn chỉ trừ tối đa 3', () => expect(computeDeduction(crit('SH-02'), 4).total).toBe(3));
   it('Trực nhật không sạch: mức ngoài khoảng 1–5 bị từ chối', () => {
     expect(computeDeduction(crit('VS-03'), 1, 6).error).toBeTruthy();

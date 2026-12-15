@@ -26,7 +26,7 @@ export default function Home({ go }: { go: (p: PageKey) => void }) {
   if (!currentWeek) return <Card>Chưa có năm học/tuần học. Vào <b>Quản trị › Năm học & tuần</b> để tạo.</Card>;
   if (!data) return <Spinner />;
 
-  const scores = sortByRank(computePeriodScores({ classes: core.classes, discipline: data.discipline, lessons: data.lessons, from: currentWeek.start_date, to: currentWeek.end_date, base, today }));
+  const scores = sortByRank(computePeriodScores({ classes: core.classes, discipline: data.discipline, lessons: data.lessons, bonuses: data.bonuses, from: currentWeek.start_date, to: currentWeek.end_date, base, today }));
   const ranked = scores.filter(s => s.rank !== null);
   const allGraded = data.lessons.filter(l => l.status === 'graded');
   const schoolTdth = allGraded.length ? (allGraded.reduce((a, l) => a + Number(l.score), 0) / allGraded.length) * factor : null;

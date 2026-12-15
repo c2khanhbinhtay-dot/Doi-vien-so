@@ -38,7 +38,7 @@ export function buildDemoSeed(): Record<string, Row[]> {
     id: id('cr'), group_id: groupId[c.group], code: c.code, name: c.name, calculation_type: c.calc,
     deduction_rate: c.rate, min_deduction: c.min ?? null, max_deduction: c.max ?? null, unit: c.unit,
     max_per_session: c.cap ?? null, requires_evidence: !!c.evidence, active: true,
-    effective_from: '2025-08-21', effective_to: null, note: c.note ?? null, source: c.source, gvbm_can_record: !!c.gvbm,
+    effective_from: '2025-08-21', effective_to: null, note: c.note ?? null, source: c.source, gvbm_can_record: !!c.gvbm, report_col: c.col ?? null,
   }));
 
   // Môn học
@@ -131,6 +131,6 @@ export function buildDemoSeed(): Record<string, Row[]> {
 
   push('plans', { id: id('pl'), title: 'Hội trại mừng ngày thành lập QĐND Việt Nam 22/12', start_date: '2026-12-19', end_date: '2026-12-22', content: 'Các chi đội chuẩn bị trại, tiết mục văn nghệ, trò chơi dân gian.', owner_name: 'Ban chỉ huy Liên đội', progress: 40, created_by: t.profiles[0].id, created_at: now });
   push('plans', { id: id('pl'), title: 'Phong trào "Kế hoạch nhỏ" học kỳ I', start_date: '2026-12-01', end_date: '2026-12-31', content: 'Thu gom giấy vụn, chai nhựa theo chi đội.', owner_name: 'Liên đội trưởng', progress: 60, created_by: t.profiles[0].id, created_at: now });
-  for (const tb of ['inspections', 'appeals', 'evidence', 'self_reports', 'weekly_reports', 'contributions', 'notifications', 'audit_logs', 'score_summaries']) t[tb] ??= [];
+  for (const tb of ['bonus_points', 'student_private', 'inspections', 'appeals', 'evidence', 'self_reports', 'weekly_reports', 'contributions', 'notifications', 'audit_logs', 'score_summaries']) t[tb] ??= [];
   return t;
 }

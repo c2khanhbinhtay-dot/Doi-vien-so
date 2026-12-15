@@ -37,7 +37,7 @@ export default function MyClass() {
   if (!ids.length) return <Empty>Bạn chưa được phân công lớp nào.</Empty>;
   if (!week) return <Spinner />;
   const cls = core.classes.find(c => c.id === classId);
-  const scores = data ? computePeriodScores({ classes: core.classes, discipline: data.discipline, lessons: data.lessons, from: week.start_date, to: week.end_date, base }) : [];
+  const scores = data ? computePeriodScores({ classes: core.classes, discipline: data.discipline, lessons: data.lessons, bonuses: data.bonuses, from: week.start_date, to: week.end_date, base }) : [];
   const me = scores.find(s => s.class_id === classId);
   const disc = data?.discipline.filter(d => d.class_id === classId) ?? [];
   const lessons = data?.lessons.filter(l => l.class_id === classId) ?? [];

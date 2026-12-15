@@ -2,7 +2,7 @@
 import type { Db } from './db';
 import { nowIso } from './db';
 import type {
-  Appeal, ClassRow, Criterion, DisciplineRecord, LessonRecord, Session, Timetable, Week, ScoreSummary,
+  Appeal, ClassRow, Criterion, DisciplineRecord, LessonRecord, Session, Timetable, Week, ScoreSummary, BonusPoint,
 } from '../types';
 import { computeDeduction, computePeriodScores } from './scoring';
 import { datesBetween, weekday, todayVN } from './dates';
@@ -124,13 +124,10 @@ export async function resolveAppeal(db: Db, ap: Appeal, accept: boolean, resolut
 
 /** Khóa tuần: chốt bảng điểm vào score_summaries, chuyển bản ghi đã duyệt sang 'locked'. */
 export async function lockWeek(db: Db, w: Week, classes: ClassRow[], base: number) {
-  const [disc, lessons] = await Promise.all([
-    db.list<DisciplineRecord>('discipline_records', { gte: { occurrence_date: w.start_date }, lte: { occurrence_date: w.end_date } }),
-    db.list<LessonRecord>('lesson_records', { gte: { lesson_date: w.start_date }, lte: { lesson_date: w.end_date } }),
-  ]);
+  const { discipline: disc, lessons, bonuses } = await loadPeriod(db, w.start_date, w.end_date);
   const open = disc.filter(d => ['submitted', 'under_review', 'disputed'].includes(d.status));
   if (open.length) throw new Error(`Còn ${open.length} bản ghi vi phạm chưa duyệt/giải trình. Xử lý hết trước khi khóa tuần.`);
-  const scores = computePeriodScores({ classes, discipline: disc, lessons, from: w.start_date, to: w.end_date, base, today: todayVN() });
+  const scores = computePeriodScores({ classes, discipline: disc, lessons, bonuses, from: w.start_date, to: w.end_date, base, today: todayVN() });
   const old = await db.list<ScoreSummary>('score_summaries', { eq: { period_type: 'week', period_start: w.start_date } });
   for (const o of old) await db.remove('score_summaries', o.id);
   await db.insert<ScoreSummary>('score_summaries', scores.map(s => ({
@@ -151,9 +148,10 @@ export async function unlockWeek(db: Db, w: Week) {
 
 export async function loadPeriod(db: Db, from: string, to: string, classIds?: string[]) {
   const inq = classIds ? { in: { class_id: classIds } } : {};
-  const [discipline, lessons] = await Promise.all([
+  const [discipline, lessons, bonuses] = await Promise.all([
     db.list<DisciplineRecord>('discipline_records', { ...inq, gte: { occurrence_date: from }, lte: { occurrence_date: to }, order: ['occurrence_date', false] }),
     db.list<LessonRecord>('lesson_records', { ...inq, gte: { lesson_date: from }, lte: { lesson_date: to }, order: ['lesson_date'] }),
+    db.list<BonusPoint>('bonus_points', { ...inq, gte: { week_start: from }, lte: { week_start: to } }).catch(() => [] as BonusPoint[]),
   ]);
-  return { discipline, lessons };
+  return { discipline, lessons, bonuses };
 }

@@ -29,6 +29,8 @@ export interface Db {
   restore(): Promise<SessionUser | null>;
   changePassword(newPassword: string): Promise<void>;
   setUserId(id: string | null): void;
+  /** Hàm máy chủ (chỉ Admin): admin_create_user, admin_set_password */
+  rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<T>;
 }
 
 export const uid = () =>
@@ -49,7 +51,7 @@ function match(row: Record<string, unknown>, q?: Query) {
 }
 
 // ---------------------------------------------------------------- LOCAL
-const LS_KEY = 'doivienso_db_v3'; // v3: tiêu chí có gvbm_can_record
+const LS_KEY = 'doivienso_db_v4'; // v4: điểm cộng, thông tin HS, cột mẫu tổng hợp
 const LS_SESSION = 'doivienso_session_v1';
 type Tables = Record<string, Record<string, unknown>[]>;
 
@@ -129,6 +131,25 @@ export class LocalDb implements Db {
     const pw = this.tbl('local_passwords').find(r => r.user_id === this.userId);
     if (pw) { pw.password = newPassword; this.save(); }
   }
+  async rpc<T>(fn: string, a: Record<string, unknown>): Promise<T> {
+    if (fn === 'admin_create_user') {
+      const u = String(a.p_username).trim().toLowerCase();
+      if (this.tbl('profiles').some(r => r.username === u)) throw new Error(`Tên đăng nhập "${u}" đã tồn tại`);
+      const id = uid();
+      this.tbl('profiles').push({ id, username: u, full_name: a.p_full_name, phone: a.p_phone ?? null, status: 'active', created_at: nowIso() });
+      this.tbl('local_passwords').push({ id: uid(), user_id: id, password: a.p_password });
+      for (const role of (a.p_roles as string[]) ?? []) this.tbl('user_roles').push({ id: uid(), user_id: id, role });
+      this.log('INSERT', 'profiles', id, null, { username: u, full_name: a.p_full_name });
+      this.save(); return id as T;
+    }
+    if (fn === 'admin_set_password') {
+      const p = this.tbl('profiles').find(r => r.username === String(a.p_username).toLowerCase());
+      const pw = p && this.tbl('local_passwords').find(r => r.user_id === p.id);
+      if (!pw) throw new Error('Không tìm thấy tài khoản');
+      pw.password = a.p_password; this.save(); return true as T;
+    }
+    throw new Error('Hàm không hỗ trợ: ' + fn);
+  }
   /** Chỉ chế độ dùng thử */
   resetDemo(seed: () => Tables) { this.t = seed(); this.save(); }
   exportAll() { return JSON.stringify(this.t); }
@@ -176,6 +197,11 @@ export class SupabaseDb implements Db {
   async remove(table: string, id: string) {
     const { error } = await this.sb.from(table).delete().eq('id', id);
     if (error) throw new Error(viError(error.message));
+  }
+  async rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+    const { data, error } = await this.sb.rpc(fn, args);
+    if (error) throw new Error(/function .* does not exist|Could not find the function/i.test(error.message) ? 'Máy chủ chưa có chức năng này – chạy file supabase_update_1_3.sql trong SQL Editor' : viError(error.message));
+    return data as T;
   }
   async uploadEvidence(file: Blob, name: string) {
     const small = await compressImage(file, 1280, 0.75);

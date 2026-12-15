@@ -65,7 +65,16 @@ Huy hiệu Đội: `web/public/brand/huy-hieu-doi.png` (cắt từ ảnh nhà tr
 - Ảnh cổng trường ở màn hình đăng nhập và trang chủ: `web/public/brand/truong.jpg`.
 - **Máy chủ đã cài bản 1.1 cần chạy thêm `supabase/supabase_update_1_2.sql`** (chạy lại nhiều lần không sao).
 
-## 8. Bộ kiểm thử nghiệm thu
+## 8. Cập nhật 1.3 (15/12/2026)
+- **Mẫu Excel riêng từng chức năng**: Tài khoản (tạo tài khoản kèm mật khẩu ban đầu, vai trò – kích hoạt ngay), Lớp, Học sinh (thêm Ngày sinh, Nơi ở hiện tại, Số điện thoại), Thời khóa biểu. Mỗi chức năng có nút *Tải mẫu*, *Kèm dữ liệu*, *Nhập từ Excel*.
+- **Thông tin cá nhân học sinh** lưu bảng riêng `student_private`: chỉ Tổng phụ trách, Liên đội trưởng, GVCN lớp xem/sửa; cờ đỏ, ban cán sự không xem được.
+- **Điểm đặc thù / Điểm cộng** theo tuần (Duyệt & giải trình › Điểm đặc thù / cộng), bắt buộc lý do, cộng vào Tổng điểm tuần, khóa theo tuần.
+- **Xuất Excel theo mẫu của trường** (Bảng xếp hạng): *Tổng hợp thi đua tuần* (các cột lỗi ghi số lượt; Tổng điểm trừ theo Quy chế; Tổng điểm = 100 − trừ + Điểm SĐB×10 + đặc thù + cộng; thêm cột Xếp hạng), *tháng* (CỘNG = tổng tuần, xếp hạng theo trung bình tuần, Nhất/Nhì/Ba), *năm học* (tháng 9 → tháng 5, Tổng = trung bình các tháng có điểm, thêm cột Xếp hạng). File mẫu gốc: `web/public/templates/`.
+- Mỗi tiêu chí có ô **“Cột trong mẫu Tổng hợp thi đua tuần”** để tự gán khi thêm lỗi mới.
+- Admin **đặt lại mật khẩu** cho người quên (Tài khoản › Phân quyền).
+- **Máy chủ đang dùng cần chạy `supabase/supabase_update_1_3.sql`** (sau 1.2).
+
+## 9. Bộ kiểm thử nghiệm thu
 | Mã | Kết quả |
 |---|---|
 | TC01–TC07 | Tự động (`npx vitest run`) – đạt |

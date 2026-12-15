@@ -7,10 +7,11 @@ import { Btn, Card, Empty, Modal, PageHead, Seg, Spinner, StatusBadge, Badge } f
 import { addDays, mondayOf, viDate, viDateTime, WEEKDAY_LABEL, todayVN } from '../lib/dates';
 import { fmt } from '../lib/scoring';
 import { saveFile } from '../lib/export';
-import { ROLE_LABEL, type AuditLog, type ClassAssignment, type ClassRow, type Criterion, type Profile, type Role, type Session, type Student, type Timetable, type Week } from '../types';
-import type { CalcType } from '../data/criteria';
-import { downloadTemplate, parseImport, applyImport, type ImportPlan } from '../lib/importer';
-import { FileSpreadsheet, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { ROLE_LABEL, type StudentPrivate, type AuditLog, type ClassAssignment, type ClassRow, type Criterion, type Profile, type Role, type Session, type Student, type Timetable, type Week } from '../types';
+import { REPORT_COLUMNS, type CalcType } from '../data/criteria';
+import { ALL_SHEETS } from '../lib/importer';
+import { ExcelIO } from '../components/ExcelIO';
+import { KeyRound } from 'lucide-react';
 
 type Tab = 'tk' | 'lop' | 'tc' | 'tkb' | 'nam' | 'cfg' | 'xl' | 'log' | 'data';
 export default function Admin() {
@@ -28,16 +29,17 @@ const ROLES: Role[] = ['admin', 'ldt', 'gvcn', 'gvbm', 'codo', 'bcs'];
 const AT_LABEL: Record<ClassAssignment['assignment_type'], string> = { gvcn: 'Chủ nhiệm', gvbm: 'Giảng dạy', codo: 'Cờ đỏ trực', bcs: 'Ban cán sự' };
 
 function Accounts() {
-  const { db, core } = useApp();
+  const { core } = useApp();
   const [q, setQ] = useState(''); const [filter, setFilter] = useState<'all' | 'pending'>('all');
   const [edit, setEdit] = useState<Profile | null>(null); const [create, setCreate] = useState(false);
   const rolesOf = (id: string) => core.userRoles.filter(r => r.user_id === id).map(r => r.role);
   const list = core.profiles.filter(p => (filter === 'all' || p.status === 'pending') && (p.full_name + p.username).toLowerCase().includes(q.toLowerCase()));
   const pendingN = core.profiles.filter(p => p.status === 'pending').length;
   return (
-    <Card title={`${core.profiles.length} tài khoản`} action={db.mode === 'local' && <Btn kind="red" onClick={() => setCreate(true)}><Plus className="h-4 w-4" />Tạo tài khoản</Btn>}>
+    <Card title={`${core.profiles.length} tài khoản`} action={<Btn kind="red" onClick={() => setCreate(true)}><Plus className="h-4 w-4" />Tạo tài khoản</Btn>}>
+      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-3"><span className="text-sm font-medium text-slate-600">Excel tài khoản:</span><ExcelIO sheets={['TaiKhoan']} label="tài khoản" /></div>
       <div className="mb-3 flex flex-wrap gap-2"><input placeholder="Tìm tên…" value={q} onChange={e => setQ(e.target.value)} /><Seg value={filter} onChange={setFilter} options={[['all', 'Tất cả'], ['pending', `Chờ duyệt (${pendingN})`]]} /></div>
-      {db.mode === 'supabase' && <p className="mb-3 rounded-lg bg-doi-sky p-2 text-sm text-doi-navy">Người dùng tự bấm “Đăng ký tài khoản” trên màn hình đăng nhập; Admin duyệt và phân vai trò tại đây.</p>}
+      <p className="mb-3 rounded-lg bg-doi-sky p-2 text-sm text-doi-navy">Tạo tài khoản tại đây (từng người hoặc bằng Excel) – tài khoản được kích hoạt ngay. Người dùng cũng có thể tự bấm “Đăng ký tài khoản”, khi đó Admin duyệt và phân vai trò.</p>
       <div className="overflow-x-auto"><table className="tbl">
         <thead><tr><th>Họ tên</th><th>Đăng nhập</th><th>Vai trò</th><th>Phân công</th><th>Trạng thái</th><th /></tr></thead>
         <tbody>{list.map(p => (
@@ -57,15 +59,26 @@ function Accounts() {
 
 function CreateUser({ onClose }: { onClose: () => void }) {
   const { db, reloadCore, toast } = useApp();
-  const [f, setF] = useState({ name: '', user: '', pass: '123456' });
+  const [f, setF] = useState({ name: '', user: '', pass: '', phone: '' });
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const u = f.user.trim().toLowerCase();
+    if (f.name.trim().length < 3) return toast('Nhập họ tên', 'err');
+    if (!/^[a-z0-9._]{3,30}$/.test(u)) return toast('Tên đăng nhập 3–30 ký tự: chữ thường không dấu, số, dấu chấm, gạch dưới', 'err');
+    if (f.pass.length < 6) return toast('Mật khẩu tối thiểu 6 ký tự', 'err');
+    setBusy(true);
+    try { await db.rpc('admin_create_user', { p_username: u, p_password: f.pass, p_full_name: f.name.trim(), p_roles: roles, p_phone: f.phone || null }); await reloadCore(); toast('Đã tạo tài khoản. Bấm “Phân quyền” để phân lớp.'); onClose(); }
+    catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(false); }
+  };
   return (
-    <Modal open onClose={onClose} title="Tạo tài khoản (chế độ dùng thử)" footer={<Btn onClick={async () => {
-      try { await db.signUp(f.user, f.pass, f.name); const [p] = await db.list<Profile>('profiles', { eq: { username: f.user.trim().toLowerCase() } }); await db.update('profiles', p.id, { status: 'active' }); await reloadCore(); toast('Đã tạo. Bấm “Phân quyền” để gán vai trò.'); onClose(); }
-      catch (e) { toast((e as Error).message, 'err'); }
-    }}>Tạo</Btn>}>
+    <Modal open onClose={onClose} title="Tạo tài khoản" footer={<Btn busy={busy} onClick={save}>Tạo</Btn>}>
       <div className="space-y-3"><label className="fld">Họ tên<input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></label>
-        <label className="fld">Tên đăng nhập<input value={f.user} onChange={e => setF({ ...f, user: e.target.value })} /></label>
-        <label className="fld">Mật khẩu ban đầu<input value={f.pass} onChange={e => setF({ ...f, pass: e.target.value })} /></label></div>
+        <label className="fld">Tên đăng nhập<input value={f.user} autoCapitalize="none" onChange={e => setF({ ...f, user: e.target.value })} placeholder="vd nguyenvanan" /></label>
+        <label className="fld">Mật khẩu ban đầu<input value={f.pass} onChange={e => setF({ ...f, pass: e.target.value })} /></label>
+        <label className="fld">Số điện thoại<input inputMode="tel" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></label>
+        <div className="grid grid-cols-2 gap-2">{ROLES.map(r => <label key={r} className="flex items-center gap-2 rounded-lg border p-2 text-sm"><input type="checkbox" checked={roles.includes(r)} onChange={() => setRoles(s => s.includes(r) ? s.filter(x => x !== r) : [...s, r])} />{ROLE_LABEL[r]}</label>)}</div>
+      </div>
     </Modal>
   );
 }
@@ -87,6 +100,11 @@ function UserModal({ p, onClose }: { p: Profile; onClose: () => void }) {
       await reloadCore(); toast('Đã lưu phân quyền'); onClose();
     } catch (e) { toast((e as Error).message, 'err'); }
   };
+  const resetPw = async () => {
+    const pw = prompt(`Mật khẩu mới cho ${p.username} (tối thiểu 6 ký tự):`);
+    if (!pw) return; if (pw.length < 6) return toast('Mật khẩu tối thiểu 6 ký tự', 'err');
+    try { await db.rpc('admin_set_password', { p_username: p.username, p_password: pw }); toast('Đã đặt lại mật khẩu'); } catch (e) { toast((e as Error).message, 'err'); }
+  };
   const addAsg = async () => {
     if (!na.class_id) return toast('Chọn lớp', 'err');
     try {
@@ -96,7 +114,7 @@ function UserModal({ p, onClose }: { p: Profile; onClose: () => void }) {
     } catch (e) { toast((e as Error).message, 'err'); }
   };
   return (
-    <Modal open onClose={onClose} wide title={`Phân quyền: ${p.full_name}`} footer={<Btn onClick={save}><Save className="h-4 w-4" />Lưu</Btn>}>
+    <Modal open onClose={onClose} wide title={`Phân quyền: ${p.full_name}`} footer={<><Btn kind="outline" onClick={resetPw}><KeyRound className="h-4 w-4" />Đặt lại mật khẩu</Btn><Btn onClick={save}><Save className="h-4 w-4" />Lưu</Btn></>}>
       <div className="space-y-4">
         <label className="fld">Trạng thái<select value={status} onChange={e => setStatus(e.target.value as Profile['status'])}><option value="pending">Chờ duyệt</option><option value="active">Hoạt động</option><option value="disabled">Khóa</option></select></label>
         <div><p className="mb-2 text-sm font-medium text-slate-600">Vai trò</p><div className="grid gap-2 sm:grid-cols-2">
@@ -127,21 +145,35 @@ function Classes() {
   const { db, core, reloadCore, toast } = useApp();
   const [sel, setSel] = useState<string>(core.classes[0]?.id ?? '');
   const [nc, setNc] = useState({ name: '', grade: 6 });
-  const [paste, setPaste] = useState('');
-  const [students, reload] = useLoad(() => sel ? db.list<Student>('students', { eq: { class_id: sel }, order: ['full_name'] }) : Promise.resolve([]), [sel]);
+  const [edit, setEdit] = useState<(Partial<Student> & Partial<Pick<StudentPrivate, 'dob' | 'address' | 'phone'>> & { pid?: string }) | null>(null);
+  const [data, reload] = useLoad(async () => {
+    if (!sel) return { st: [] as Student[], pv: [] as StudentPrivate[] };
+    const st = await db.list<Student>('students', { eq: { class_id: sel }, order: ['full_name'] });
+    const pv = st.length ? await db.list<StudentPrivate>('student_private', { in: { student_id: st.map(x => x.id) } }).catch(() => [] as StudentPrivate[]) : [];
+    return { st, pv };
+  }, [sel]);
   const teachers = core.profiles.filter(p => core.userRoles.some(r => r.user_id === p.id && (r.role === 'gvcn' || r.role === 'gvbm')));
   const addClass = async () => {
     if (!nc.name.trim() || !core.year) return;
-    try { await db.insert('classes', { school_year_id: core.year.id, class_name: nc.name.trim().toUpperCase(), grade: nc.grade, homeroom_teacher_id: null, active: true }); setNc({ ...nc, name: '' }); await reloadCore(); }
+    try { await db.insert('classes', { school_year_id: core.year.id, class_name: nc.name.trim().toUpperCase().replace(/^LỚP\s*/, ''), grade: nc.grade, homeroom_teacher_id: null, active: true }); setNc({ ...nc, name: '' }); await reloadCore(); }
     catch (e) { toast((e as Error).message, 'err'); }
   };
-  const addStudents = async () => {
-    const names = paste.split('\n').map(s => s.trim()).filter(Boolean); if (!names.length) return;
-    await db.insert('students', names.map(full_name => ({ class_id: sel, full_name, active: true }))); setPaste(''); reload(); toast(`Đã thêm ${names.length} học sinh`);
+  const saveStudent = async () => {
+    if (!edit?.full_name?.trim()) return toast('Nhập họ tên', 'err');
+    try {
+      const base = { full_name: edit.full_name.trim(), code: edit.code || null, gender: edit.gender || null, active: edit.active ?? true };
+      const id = edit.id ? (await db.update<Student>('students', edit.id, base)).id : (await db.insert<Student>('students', { ...base, class_id: sel }))[0].id;
+      const pv = { student_id: id, dob: edit.dob || null, address: edit.address || null, phone: edit.phone || null };
+      if (edit.pid) await db.update('student_private', edit.pid, pv); else if (pv.dob || pv.address || pv.phone) await db.insert('student_private', pv);
+      setEdit(null); reload(); toast('Đã lưu học sinh');
+    } catch (e) { toast((e as Error).message, 'err'); }
   };
+  const vd = (d: string | null | undefined) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '');
+  const cls = core.classes.find(c => c.id === sel);
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Card title={`Lớp học – năm học ${core.year?.name ?? ''}`}>
+    <div className="grid gap-4 xl:grid-cols-5">
+      <Card className="xl:col-span-2" title={`Lớp học – năm học ${core.year?.name ?? ''}`}>
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-3"><span className="text-sm font-medium text-slate-600">Excel lớp:</span><ExcelIO sheets={['Lop']} label="lớp" /></div>
         <div className="mb-3 flex gap-2"><input className="w-24" placeholder="vd 6F" value={nc.name} onChange={e => setNc({ ...nc, name: e.target.value })} />
           <select value={nc.grade} onChange={e => setNc({ ...nc, grade: Number(e.target.value) })}>{[6, 7, 8, 9].map(g => <option key={g} value={g}>Khối {g}</option>)}</select><Btn onClick={addClass}><Plus className="h-4 w-4" />Thêm lớp</Btn></div>
         <table className="tbl"><thead><tr><th>Lớp</th><th>GVCN</th><th>Hoạt động</th></tr></thead><tbody>{core.classes.map((c: ClassRow) => (
@@ -150,15 +182,31 @@ function Classes() {
             <td><select className="py-1 text-sm" value={c.homeroom_teacher_id ?? ''} onChange={async e => { await db.update('classes', c.id, { homeroom_teacher_id: e.target.value || null }); await reloadCore(); }}><option value="">—</option>{teachers.map(t => <option key={t.id} value={t.id}>{t.full_name}</option>)}</select></td>
             <td><input type="checkbox" checked={c.active} onChange={async () => { await db.update('classes', c.id, { active: !c.active }); await reloadCore(); }} /></td>
           </tr>))}</tbody></table>
-        <p className="mt-2 text-xs text-slate-500">Đổi GVCN ở đây chỉ đổi người hiển thị; cần thêm phân công “Chủ nhiệm” trong Tài khoản để cấp quyền.</p>
+        <p className="mt-2 text-xs text-slate-500">Bấm tên lớp để xem học sinh. Đổi GVCN ở đây chỉ đổi người hiển thị; cấp quyền bằng phân công “Chủ nhiệm” trong Tài khoản (hoặc cột GVCN trong file Excel lớp).</p>
       </Card>
-      <Card title={`Học sinh lớp ${core.classes.find(c => c.id === sel)?.class_name ?? ''} (${students?.length ?? 0})`}>
-        <label className="fld">Dán danh sách (mỗi dòng một họ tên)<textarea rows={3} value={paste} onChange={e => setPaste(e.target.value)} /></label>
-        <div className="mt-2 flex justify-end"><Btn kind="outline" onClick={addStudents}>Thêm học sinh</Btn></div>
-        {!students ? <Spinner /> : <ul className="mt-3 max-h-80 divide-y overflow-y-auto">{students.map(s => (
-          <li key={s.id} className="flex items-center gap-2 py-1.5 text-sm"><span className={`flex-1 ${s.active ? '' : 'text-slate-400 line-through'}`}>{s.full_name}</span>
-            <button className="text-xs text-slate-500 hover:underline" onClick={async () => { await db.update('students', s.id, { active: !s.active }); reload(); }}>{s.active ? 'Ngưng' : 'Kích hoạt'}</button></li>))}</ul>}
+      <Card className="xl:col-span-3" title={`Học sinh lớp ${cls?.class_name ?? ''} (${data?.st.length ?? 0})`} action={sel && <Btn kind="red" onClick={() => setEdit({ active: true })}><Plus className="h-4 w-4" />Thêm</Btn>}>
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-3"><span className="text-sm font-medium text-slate-600">Excel học sinh (có ngày sinh, nơi ở, SĐT):</span><ExcelIO sheets={['HocSinh']} label="học sinh" onDone={reload} /></div>
+        {!data ? <Spinner /> : data.st.length === 0 ? <Empty>Lớp chưa có học sinh.</Empty> : <div className="max-h-[32rem] overflow-auto"><table className="tbl">
+          <thead><tr><th>Họ và tên</th><th>Mã</th><th>Ngày sinh</th><th>Nơi ở</th><th>SĐT</th><th /></tr></thead>
+          <tbody>{data.st.map(st => { const p = data.pv.find(x => x.student_id === st.id); return (
+            <tr key={st.id} className={st.active ? '' : 'opacity-50'}>
+              <td className="font-medium">{st.full_name}<div className="text-xs text-slate-400">{st.gender}</div></td><td className="text-xs">{st.code}</td>
+              <td className="whitespace-nowrap">{vd(p?.dob)}</td><td className="max-w-56 text-xs">{p?.address}</td><td className="whitespace-nowrap text-xs">{p?.phone}</td>
+              <td><button className="text-xs text-doi-navy hover:underline" onClick={() => setEdit({ ...st, dob: p?.dob ?? null, address: p?.address ?? null, phone: p?.phone ?? null, pid: p?.id })}>Sửa</button></td>
+            </tr>); })}</tbody></table></div>}
+        <p className="mt-2 text-xs text-slate-500">Ngày sinh, nơi ở, số điện thoại chỉ Tổng phụ trách, Liên đội trưởng và GVCN lớp xem được.</p>
       </Card>
+      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Sửa học sinh' : `Thêm học sinh lớp ${cls?.class_name ?? ''}`} footer={<Btn onClick={saveStudent}><Save className="h-4 w-4" />Lưu</Btn>}>
+        {edit && <div className="grid gap-3 sm:grid-cols-2">
+          <label className="fld sm:col-span-2">Họ và tên<input value={edit.full_name ?? ''} onChange={e => setEdit({ ...edit, full_name: e.target.value })} /></label>
+          <label className="fld">Mã học sinh<input value={edit.code ?? ''} onChange={e => setEdit({ ...edit, code: e.target.value })} /></label>
+          <label className="fld">Giới tính<select value={edit.gender ?? ''} onChange={e => setEdit({ ...edit, gender: e.target.value })}><option value="">—</option><option>Nam</option><option>Nữ</option></select></label>
+          <label className="fld">Ngày sinh<input type="date" value={edit.dob ?? ''} onChange={e => setEdit({ ...edit, dob: e.target.value || null })} /></label>
+          <label className="fld">Số điện thoại<input inputMode="tel" value={edit.phone ?? ''} onChange={e => setEdit({ ...edit, phone: e.target.value })} /></label>
+          <label className="fld sm:col-span-2">Nơi ở hiện tại<input value={edit.address ?? ''} onChange={e => setEdit({ ...edit, address: e.target.value })} /></label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={edit.active ?? true} onChange={e => setEdit({ ...edit, active: e.target.checked })} />Đang học</label>
+        </div>}
+      </Modal>
     </div>
   );
 }
@@ -220,7 +268,7 @@ function CriterionModal({ value, onClose, onSaved }: { value: Partial<Criterion>
     const code = edit.code.trim().toUpperCase();
     if (core.criteria.some(c => c.code === code && c.id !== edit.id)) return toast('Mã tiêu chí đã tồn tại', 'err');
     if (edit.calculation_type === 'range' && (edit.min_deduction == null || edit.max_deduction == null || Number(edit.min_deduction) > Number(edit.max_deduction))) return toast('Nhập mức thấp nhất và cao nhất hợp lệ', 'err');
-    const row = { group_id: edit.group_id, code, name: edit.name.trim(), calculation_type: edit.calculation_type ?? 'per_occurrence', deduction_rate: Number(edit.deduction_rate ?? 0), min_deduction: edit.min_deduction ?? null, max_deduction: edit.max_deduction ?? null, unit: edit.unit || 'lần', max_per_session: edit.max_per_session ?? null, requires_evidence: !!edit.requires_evidence, active: edit.active ?? true, effective_from: edit.effective_from || todayVN(), effective_to: edit.effective_to || null, note: edit.note || null, source: edit.source ?? 'QC_NENEP', gvbm_can_record: !!edit.gvbm_can_record };
+    const row = { group_id: edit.group_id, code, name: edit.name.trim(), calculation_type: edit.calculation_type ?? 'per_occurrence', deduction_rate: Number(edit.deduction_rate ?? 0), min_deduction: edit.min_deduction ?? null, max_deduction: edit.max_deduction ?? null, unit: edit.unit || 'lần', max_per_session: edit.max_per_session ?? null, requires_evidence: !!edit.requires_evidence, active: edit.active ?? true, effective_from: edit.effective_from || todayVN(), effective_to: edit.effective_to || null, note: edit.note || null, source: edit.source ?? 'QC_NENEP', gvbm_can_record: !!edit.gvbm_can_record, report_col: edit.report_col || null };
     try { if (edit.id) await db.update('criteria', edit.id, row); else await db.insert('criteria', row); toast('Đã lưu tiêu chí'); onSaved(); }
     catch (e) { toast((e as Error).message, 'err'); }
   };
@@ -245,6 +293,7 @@ function CriterionModal({ value, onClose, onSaved }: { value: Partial<Criterion>
           <label className="fld">Mức trừ thấp nhất<input inputMode="decimal" value={edit.min_deduction ?? ''} onChange={e => setEdit({ ...edit, min_deduction: num(e.target.value) })} /></label>
           <label className="fld">Mức trừ cao nhất<input inputMode="decimal" value={edit.max_deduction ?? ''} onChange={e => setEdit({ ...edit, max_deduction: num(e.target.value) })} /></label>
         </> : ct !== 'manual' && <label className="fld">{ct === 'multiplier' ? 'Hệ số nhân (vd 2 = gấp đôi)' : ct === 'stepped' ? 'Điểm mỗi lần nhắc' : 'Mức trừ mỗi đơn vị'}<input inputMode="decimal" value={edit.deduction_rate ?? ''} onChange={e => setEdit({ ...edit, deduction_rate: num(e.target.value) ?? 0 })} /></label>}
+        <label className="fld">Cột trong mẫu Tổng hợp thi đua tuần<select value={edit.report_col ?? ''} onChange={e => setEdit({ ...edit, report_col: e.target.value || null })}><option value="">— Không đưa vào cột riêng —</option>{REPORT_COLUMNS.map(rc => <option key={rc.key} value={rc.key}>Cột {rc.col}: {rc.label}</option>)}</select></label>
         <label className="fld">Trừ tối đa mỗi buổi (để trống = không giới hạn)<input inputMode="decimal" value={edit.max_per_session ?? ''} onChange={e => setEdit({ ...edit, max_per_session: num(e.target.value) })} /></label>
         <label className="fld">Hiệu lực từ<input type="date" value={edit.effective_from ?? ''} onChange={e => setEdit({ ...edit, effective_from: e.target.value })} /></label>
         <label className="fld">Đến ngày (để trống = còn hiệu lực)<input type="date" value={edit.effective_to ?? ''} onChange={e => setEdit({ ...edit, effective_to: e.target.value || null })} /></label>
@@ -348,6 +397,7 @@ function TimetableAdmin() {
   const set = (k: string, f: 'subject_id' | 'teacher_id', v: string) => setGrid(g => ({ ...g, [k]: { ...(g[k] ?? { subject_id: '', teacher_id: '' }), [f]: v } }));
   return (
     <Card title="Thời khóa biểu" action={<Btn onClick={save}><Save className="h-4 w-4" />Lưu TKB</Btn>}>
+      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-3"><span className="text-sm font-medium text-slate-600">Excel TKB (tất cả các lớp):</span><ExcelIO sheets={['TKB']} label="thời khóa biểu" onDone={reload} /></div>
       <div className="mb-3 flex flex-wrap gap-2">
         <select value={classId} onChange={e => setClassId(e.target.value)}>{core.classes.map(c => <option key={c.id} value={c.id}>{c.class_name}</option>)}</select>
         <Seg value={ses} onChange={setSes} options={[['sang', 'Sáng'], ['chieu', 'Chiều']]} />
@@ -460,49 +510,10 @@ function DataTools() {
 }
 
 function ImportExcel() {
-  const { db, core, reloadCore, toast } = useApp();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [plan, setPlan] = useState<ImportPlan | null>(null);
-  const [fileName, setFileName] = useState('');
-  const [log, setLog] = useState<string[]>([]);
-  const nextMon = addDays(mondayOf(todayVN()), 7);
-  const [ttFrom, setTtFrom] = useState(mondayOf(todayVN()) === todayVN() ? todayVN() : nextMon);
-  const dl = async (withData: boolean) => { setBusy(withData ? 'data' : 'blank'); try { toast(await downloadTemplate(core, db, withData)); } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(null); } };
-  const pick = async (f: File) => { setBusy('parse'); setLog([]); setFileName(f.name); try { setPlan(await parseImport(f, core, db)); } catch (e) { toast('Không đọc được file: ' + (e as Error).message, 'err'); setPlan(null); } finally { setBusy(null); } };
-  const run = async () => {
-    if (!plan) return; setBusy('apply'); const lines: string[] = [];
-    try { await applyImport(plan, core, db, ttFrom, l => { lines.push(l); setLog([...lines]); }); await reloadCore(); toast('Đã nhập dữ liệu'); setPlan(null); }
-    catch (e) { toast('Lỗi khi ghi: ' + (e as Error).message, 'err'); lines.push('DỪNG: ' + (e as Error).message); setLog([...lines]); }
-    finally { setBusy(null); }
-  };
-  const total = plan ? Object.entries(plan.counts).filter(([k]) => !k.includes('bỏ qua')).reduce((a, [, v]) => a + v, 0) : 0;
-  const warn = (m: string) => /Cảnh báo|vẫn/.test(m);
   return (
-    <div className="grid gap-4 lg:grid-cols-5">
-      <Card className="lg:col-span-2" title={<span className="flex items-center gap-2"><FileSpreadsheet className="h-4 w-4 text-emerald-700" />1. Tải file mẫu</span>}>
-        <p className="mb-3 text-sm text-slate-600">File gồm các trang: <b>Lớp, Học sinh, Phân công, Thời khóa biểu, Môn học, Tiêu chí</b>, kèm trang hướng dẫn và danh sách tên đăng nhập. Cột đỏ là bắt buộc; ô có danh sách chọn sẵn.</p>
-        <div className="flex flex-col gap-2">
-          <Btn kind="outline" busy={busy === 'blank'} onClick={() => dl(false)}><Download className="h-4 w-4" />Mẫu trống (có dòng ví dụ)</Btn>
-          <Btn kind="outline" busy={busy === 'data'} onClick={() => dl(true)}><Download className="h-4 w-4" />Mẫu kèm dữ liệu hiện có</Btn>
-        </div>
-        <p className="mt-3 text-xs text-slate-500">Mẹo: tải “kèm dữ liệu hiện có”, sửa trong Excel rồi nhập lại – lớp, tiêu chí trùng mã sẽ được cập nhật; học sinh trùng bị bỏ qua. Tài khoản do người dùng tự đăng ký trong app, file chỉ dùng tên đăng nhập để gán.</p>
-      </Card>
-      <Card className="lg:col-span-3" title="2. Nhập file đã điền">
-        <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 p-6 text-center text-sm hover:border-doi-navy">
-          <Upload className="h-6 w-6 text-doi-navy" /><span className="font-semibold text-doi-navy">{busy === 'parse' ? 'Đang đọc…' : 'Chọn file Excel (.xlsx)'}</span>{fileName && <span className="text-slate-500">{fileName}</span>}
-          <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) pick(f); e.target.value = ''; }} />
-        </label>
-        {plan && <div className="mt-4 space-y-3">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{Object.entries(plan.counts).filter(([, v]) => v > 0).map(([k, v]) => <div key={k} className="rounded-lg bg-doi-sky px-3 py-2"><div className="text-lg font-bold text-doi-navy">{v}</div><div className="text-xs text-slate-600">{k}</div></div>)}</div>
-          {plan.issues.length > 0 && <div className="max-h-56 overflow-y-auto rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">
-            <p className="mb-1 flex items-center gap-1 font-semibold text-amber-800"><AlertTriangle className="h-4 w-4" />{plan.issues.filter(i => !warn(i.msg)).length} dòng lỗi sẽ bị bỏ qua{plan.issues.some(i => warn(i.msg)) ? `, ${plan.issues.filter(i => warn(i.msg)).length} cảnh báo` : ''}</p>
-            <ul className="space-y-0.5">{plan.issues.map((i, k) => <li key={k} className={warn(i.msg) ? 'text-slate-600' : 'text-amber-900'}>Trang <b>{i.sheet}</b>, dòng {i.row}: {i.msg}</li>)}</ul>
-          </div>}
-          {plan.timetable.length > 0 && <label className="fld">Thời khóa biểu mới áp dụng từ ngày<input type="date" value={ttFrom} onChange={e => setTtFrom(e.target.value)} /></label>}
-          <div className="flex justify-end gap-2"><Btn kind="outline" onClick={() => setPlan(null)}>Hủy</Btn><Btn kind="green" busy={busy === 'apply'} disabled={!total} onClick={run}><CheckCircle2 className="h-4 w-4" />Nhập {total} mục</Btn></div>
-        </div>}
-        {log.length > 0 && <ul className="mt-3 space-y-1 rounded-xl bg-slate-50 p-3 text-sm">{log.map((l, i) => <li key={i} className={l.startsWith('DỪNG') ? 'text-doi-red' : ''}>{l.startsWith('DỪNG') ? '✗' : '✓'} {l}</li>)}</ul>}
-      </Card>
-    </div>
+    <Card title="Nhập dữ liệu hàng loạt từ Excel (tất cả chức năng)">
+      <p className="mb-3 text-sm text-slate-600">File mẫu đầy đủ gồm các trang: <b>Tài khoản, Lớp, Học sinh, Phân công, Thời khóa biểu, Môn học, Tiêu chí</b>, kèm hướng dẫn. Có thể nhập cùng lúc nhiều trang – tài khoản mới tạo trong file dùng được ngay ở các trang khác. Mỗi chức năng (Tài khoản, Lớp & học sinh, Thời khóa biểu) cũng có nút mẫu riêng.</p>
+      <ExcelIO sheets={ALL_SHEETS} label="dữ liệu" />
+    </Card>
   );
 }

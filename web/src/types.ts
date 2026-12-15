@@ -37,6 +37,8 @@ export interface Criterion {
   unit: string; max_per_session: number | null; requires_evidence: boolean; active: boolean;
   effective_from: string; effective_to: string | null; note: string | null; source: CriterionSource;
   gvbm_can_record?: boolean;
+  /** Cột trong mẫu Tổng hợp thi đua tuần (xem REPORT_COLUMNS) */
+  report_col?: string | null;
 }
 export type RecordStatus = 'draft' | 'submitted' | 'under_review' | 'disputed' | 'approved' | 'rejected' | 'locked';
 export const STATUS_LABEL: Record<RecordStatus, string> = {
@@ -88,3 +90,6 @@ export interface ScoreSummary {
   lesson_average: number | null; tdth_score: number | null; total_score: number | null;
   missing_lesson_count: number; ranking: number | null; status: string; calculated_at: string;
 }
+
+export interface BonusPoint { id: string; class_id: string; week_start: string; kind: 'dac_thu' | 'cong'; points: number; reason: string | null; created_by: string; created_at: string }
+export interface StudentPrivate { id: string; student_id: string; dob: string | null; address: string | null; phone: string | null }
