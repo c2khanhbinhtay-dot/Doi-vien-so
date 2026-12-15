@@ -1,0 +1,34 @@
+# Tự đóng gói bộ cài Windows (.exe) và đưa lên trang Releases (link tải cố định).
+name: Dong goi Windows (EXE)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: "**/package-lock.json" }
+      - name: Build giao diện
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Đóng gói Electron + bộ cài NSIS
+        working-directory: desktop
+        shell: bash
+        run: |
+          rm -rf app release && cp -r ../web/dist app
+          npm ci
+          npx electron-builder --win nsis --x64 --publish never -c.win.signAndEditExecutable=true
+          V=$(node -p "require('./package.json').version")
+          mkdir -p ../out && cp "release/DoiVienSo-Setup-$V.exe" ../out/DoiVienSo-Windows-Setup.exe
+      - name: Đưa bộ cài lên trang Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ban-moi-nhat
+          files: out/DoiVienSo-Windows-Setup.exe
