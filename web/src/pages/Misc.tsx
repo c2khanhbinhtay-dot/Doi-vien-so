@@ -5,7 +5,8 @@ import { Btn, Card, Empty, Modal, PageHead, Spinner, StatusBadge, Badge, Seg } f
 import { todayVN, viDate, viDateTime } from '../lib/dates';
 import { THEMES, setUi, resetUi, useUi, bannerUrl, hexOf, type FontSize } from '../lib/theme';
 import { compressImage } from '../lib/db';
-import { Palette, Check, RotateCcw } from 'lucide-react';
+import { Palette, Check, RotateCcw, BellRing } from 'lucide-react';
+import { remindEnabled, setRemindEnabled, setupReminders } from '../lib/reminders';
 import { ROLE_LABEL, type Contribution, type Notification, type Plan, type SelfReport as SR } from '../types';
 
 const SR_TYPES: Record<SR['report_type'], string> = { nenep: 'Tự chấm nề nếp', vesinh: 'Báo cáo vệ sinh', trucnhat: 'Báo cáo trực nhật', hoatdong: 'Báo cáo hoạt động lớp', dexuat: 'Đề xuất phong trào' };
@@ -159,6 +160,7 @@ export function AccountPage() {
           </dl>
           <Btn kind="outline" className="mt-4" onClick={async () => { await db.signOut(); setSession(null); }}>Đăng xuất</Btn>
         </Card>
+        {session!.roles.includes('gvbm') && <RemindCard />}
         <UiCard />
         <Card title="Đổi mật khẩu">
           <div className="space-y-3">
@@ -208,6 +210,21 @@ function UiCard() {
           </div>
         </div>
       </div>
+    </Card>
+  );
+}
+
+function RemindCard() {
+  const { db, session, core, toast } = useApp();
+  const [on, setOn] = useState(remindEnabled());
+  const toggle = async (v: boolean) => {
+    setRemindEnabled(v); setOn(v);
+    try { toast(await setupReminders(db, session!.profile.id, core.classes, core.subjects, () => undefined)); } catch (e) { toast((e as Error).message, 'err'); }
+  };
+  return (
+    <Card title={<span className="flex items-center gap-2"><BellRing className="h-4 w-4" />Nhắc lịch dạy</span>}>
+      <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={on} onChange={e => toggle(e.target.checked)} />Báo các tiết dạy trong ngày lúc <b>06:45</b> (buổi sáng) và <b>12:45</b> (buổi chiều)</label>
+      <p className="mt-2 text-xs text-slate-500">Trên điện thoại Android (app cài từ file APK): báo cả khi không mở app – lần đầu hãy bấm “Cho phép” thông báo. Trên máy tính: báo khi app đang chạy (đóng cửa sổ thì app vẫn chạy dưới khay hệ thống). Lịch nhắc tự cập nhật theo thời khóa biểu mới nhất mỗi lần mở app.</p>
     </Card>
   );
 }

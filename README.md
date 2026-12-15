@@ -84,7 +84,16 @@ Huy hiệu Đội: `web/public/brand/huy-hieu-doi.png` (cắt từ ảnh nhà tr
 - Cờ đỏ: danh sách lớp tự lọc theo buổi học; buổi mặc định theo giờ hiện tại.
 - **Máy chủ chạy thêm `supabase/supabase_update_1_4.sql`.**
 
-## 10. Bộ kiểm thử nghiệm thu
+## 10. Cập nhật 1.5 (15/12/2026) – Nhắc lịch dạy GVBM
+- Trang chủ của giáo viên có khung **“Lịch dạy hôm nay”** (tiết, lớp, môn, đã chấm/chưa chấm).
+- **06:45** nhắc các tiết buổi sáng, **12:45** nhắc các tiết buổi chiều (Thứ Hai – Thứ Bảy):
+  - APK Android: thông báo hệ thống hẹn sẵn 7 ngày (báo cả khi không mở app), tự làm mới khi mở app; cần cho phép thông báo.
+  - Windows: báo khi app chạy; đóng cửa sổ thì app xuống khay hệ thống; menu khay có “Khởi động cùng Windows”.
+  - Máy chủ (pg_cron) ghi vào mục **Thông báo** trong app cho mọi giáo viên – xem được trên mọi thiết bị, kể cả iPhone.
+- Bật/tắt nhắc ở *Tài khoản & giao diện › Nhắc lịch dạy*.
+- **Máy chủ chạy thêm `supabase/supabase_update_1_4.sql` và `supabase_update_1_5.sql`.**
+
+## 11. Bộ kiểm thử nghiệm thu
 | Mã | Kết quả |
 |---|---|
 | TC01–TC07 | Tự động (`npx vitest run`) – đạt |

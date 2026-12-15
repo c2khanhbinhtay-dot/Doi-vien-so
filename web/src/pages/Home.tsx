@@ -10,6 +10,8 @@ import { SCHOOL } from '../config';
 import { ROLE_LABEL, type LessonRecord } from '../types';
 import type { PageKey } from '../App';
 import { bannerUrl, useUi, themeColors } from '../lib/theme';
+import { lessonsOn, teacherTimetable, REMIND_AT } from '../lib/reminders';
+import { CalendarClock } from 'lucide-react';
 
 export default function Home({ go }: { go: (p: PageKey) => void }) {
   const { db, core, session, currentWeek, base, factor, has, myClassIds } = useApp();
@@ -20,7 +22,9 @@ export default function Home({ go }: { go: (p: PageKey) => void }) {
     if (has('admin')) await ensureLessons(db, currentWeek.start_date, currentWeek.end_date).catch(() => 0);
     const p = await loadPeriod(db, currentWeek.start_date, currentWeek.end_date);
     const myLessons = has('gvbm') ? await db.list<LessonRecord>('lesson_records', { eq: { teacher_id: session!.profile.id, status: 'pending' }, lte: { lesson_date: today } }) : [];
-    return { ...p, myLessons };
+    const todayLessons = has('gvbm') ? lessonsOn(await teacherTimetable(db, session!.profile.id), today, core.classes, core.subjects) : [];
+    const todayRecs = has('gvbm') ? await db.list<LessonRecord>('lesson_records', { eq: { teacher_id: session!.profile.id, lesson_date: today } }) : [];
+    return { ...p, myLessons, todayLessons, todayRecs };
   }, [currentWeek?.id]);
 
   if (!currentWeek) return <Card>Chưa có năm học/tuần học. Vào <b>Quản trị › Năm học & tuần</b> để tạo.</Card>;
@@ -54,6 +58,24 @@ export default function Home({ go }: { go: (p: PageKey) => void }) {
           </div>
         )}
       </div>
+
+      {has('gvbm') && (
+        <Card title={<span className="flex items-center gap-2"><CalendarClock className="h-4 w-4 text-doi-red" />Lịch dạy hôm nay của bạn</span>} action={data.todayLessons.length > 0 && <Btn kind="ghost" onClick={() => go('tdth')}>Chấm sổ TDTH</Btn>}>
+          {data.todayLessons.length === 0 ? <p className="text-sm text-slate-500">Hôm nay bạn không có tiết dạy theo thời khóa biểu.</p> : (
+            <div className="grid gap-3 sm:grid-cols-2">{(['sang', 'chieu'] as const).filter(s => data.todayLessons.some(l => l.session === s)).map(s => (
+              <div key={s} className="rounded-xl bg-doi-sky/60 p-3">
+                <p className="mb-2 text-xs font-bold uppercase tracking-wide text-doi-navy">{s === 'sang' ? 'Buổi sáng' : 'Buổi chiều'} <span className="font-normal normal-case text-slate-500">• nhắc lúc {REMIND_AT[s].label}</span></p>
+                <ul className="space-y-1.5">{data.todayLessons.filter(l => l.session === s).map(l => {
+                  const rec = data.todayRecs.find(r => r.session === s && r.period_number === l.period && core.classes.find(c => c.id === r.class_id)?.class_name === l.className);
+                  return (<li key={`${s}${l.period}`} className="flex items-center gap-3 rounded-lg bg-white px-3 py-2 text-sm">
+                    <span className="grid h-8 w-8 place-items-center rounded-lg bg-doi-navy text-xs font-bold text-white">T{l.period}</span>
+                    <span className="flex-1"><b>Lớp {l.className}</b> <span className="text-slate-500">– {l.subject}</span></span>
+                    {rec?.status === 'graded' ? <Badge tone="green">Đã chấm {fmt(rec.score, rec.score % 1 ? 2 : 0)}</Badge> : rec ? <Badge tone="gold">Chưa chấm</Badge> : null}
+                  </li>); })}</ul>
+              </div>))}</div>
+          )}
+        </Card>
+      )}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Lớp tham gia" value={core.classes.filter(c => c.active).length} sub={`${ranked.length} lớp đã có điểm tuần`} icon={<School className="h-4 w-4" />} />

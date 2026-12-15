@@ -1,5 +1,5 @@
 // Ứng dụng Windows "Đội viên số" – bọc giao diện web trong Electron
-const { app, BrowserWindow, shell, Menu, protocol, net } = require('electron');
+const { app, BrowserWindow, shell, Menu, protocol, net, Tray, nativeImage } = require('electron');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
@@ -8,6 +8,9 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 const ROOT = path.join(__dirname, 'app');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
+app.setAppUserModelId('vn.edu.thcs1dabac.doivienso'); // cần cho thông báo trên Windows
+let tray = null; let quitting = false;
+const startHidden = process.argv.includes('--hidden');
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -15,8 +18,13 @@ function createWindow() {
     title: 'Đội viên số – Liên đội THCS 1 Đá Bạc',
     icon: path.join(__dirname, 'app', 'icons', 'icon-512.png'),
     backgroundColor: '#173F70', autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
+    show: !startHidden,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false },
   });
+  // Đóng cửa sổ = thu nhỏ xuống khay hệ thống để vẫn nhắc lịch dạy 06:45 / 12:45
+  win.on('close', e => { if (!quitting) { e.preventDefault(); win.hide(); } });
+  win.webContents.session.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'notifications' || perm === 'clipboard-sanitized-write'));
+  createTray(win);
   Menu.setApplicationMenu(null);
   win.loadURL('app://doivienso/index.html');
   // Liên kết ngoài mở bằng trình duyệt mặc định
@@ -32,7 +40,22 @@ function createWindow() {
     if (input.type === 'keyDown' && input.control && input.key.toLowerCase() === 'r') win.webContents.reload();
   });
 }
-app.on('second-instance', () => { const w = BrowserWindow.getAllWindows()[0]; if (w) { if (w.isMinimized()) w.restore(); w.focus(); } });
+function createTray(win) {
+  if (tray) return;
+  tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'app', 'icons', 'icon-192.png')).resize({ width: 16, height: 16 }));
+  tray.setToolTip('Đội viên số – Liên đội THCS 1 Đá Bạc');
+  const menu = () => Menu.buildFromTemplate([
+    { label: 'Mở Đội viên số', click: () => { win.show(); win.focus(); } },
+    { label: 'Khởi động cùng Windows (để nhắc lịch dạy)', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin,
+      click: item => { app.setLoginItemSettings({ openAtLogin: item.checked, args: ['--hidden'] }); tray.setContextMenu(menu()); } },
+    { type: 'separator' },
+    { label: 'Thoát hẳn', click: () => { quitting = true; app.quit(); } },
+  ]);
+  tray.setContextMenu(menu());
+  tray.on('click', () => { win.show(); win.focus(); });
+}
+app.on('before-quit', () => { quitting = true; });
+app.on('second-instance', () => { const w = BrowserWindow.getAllWindows()[0]; if (w) { w.show(); if (w.isMinimized()) w.restore(); w.focus(); } });
 app.whenReady().then(() => {
   protocol.handle('app', req => {
     const rel = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, '') || 'index.html';
@@ -42,4 +65,4 @@ app.whenReady().then(() => {
   });
   createWindow();
 });
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => { if (quitting) app.quit(); });

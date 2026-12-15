@@ -19,6 +19,8 @@ import Ranking from './pages/Ranking';
 import WeeklyReportPage from './pages/WeeklyReport';
 import { SelfReportPage as SelfReport, PlansPage as Plans, FeedbackPage as Feedback, NotificationsPage as Notifications, AccountPage as Account } from './pages/Misc';
 import Admin from './pages/Admin';
+import { setupReminders } from './lib/reminders';
+import { Capacitor } from '@capacitor/core';
 
 export type PageKey = 'home' | 'nenep' | 'tdth' | 'lop' | 'duyet' | 'xephang' | 'nhanxet' | 'tubaocao' | 'kehoach' | 'gopy' | 'thongbao' | 'quantri' | 'taikhoan';
 
@@ -52,6 +54,16 @@ function Shell() {
     const onHash = () => { const h = location.hash.slice(1) as PageKey; if (h && NAV.some(n => n.key === h)) setPage(h); };
     window.addEventListener('hashchange', onHash); return () => window.removeEventListener('hashchange', onHash);
   }, []);
+  // Nhắc lịch dạy cho GVBM (06:45 và 12:45)
+  const { core, toast } = useApp();
+  useEffect(() => {
+    if (!session || !has('gvbm') || !core.classes.length) return;
+    const run = () => setupReminders(db, session.profile.id, core.classes, core.subjects, (t, b) => toast(`${t}: ${b.replace(/\n/g, '; ')}`)).catch(() => undefined);
+    run();
+    let off: (() => void) | undefined;
+    if (Capacitor.isNativePlatform()) import('@capacitor/app').then(({ App }) => App.addListener('resume', run).then(h => { off = () => h.remove(); }));
+    return () => off?.();
+  }, [db, session, has, core.classes, core.subjects, toast]);
   useEffect(() => {
     if (!session) return;
     db.list<{ is_read: boolean }>('notifications', { eq: { user_id: session.profile.id, is_read: false } }).then(r => setUnread(r.length)).catch(() => undefined);
