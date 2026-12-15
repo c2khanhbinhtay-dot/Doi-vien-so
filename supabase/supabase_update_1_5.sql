@@ -47,5 +47,14 @@ EXCEPTION WHEN OTHERS THEN
   RAISE NOTICE 'Chưa bật được pg_cron (%). Vào Database › Extensions, bật "pg_cron" rồi chạy lại file này.', SQLERRM;
 END $$;
 
+
+-- Sửa tài khoản "mồ côi": đã có trong Authentication nhưng chưa có hồ sơ (đăng ký lúc máy chủ chưa đủ bảng)
+INSERT INTO profiles (id, full_name, username, status)
+SELECT u.id, COALESCE(u.raw_user_meta_data->>'full_name', split_part(u.email, '@', 1)),
+       COALESCE(u.raw_user_meta_data->>'username', split_part(u.email, '@', 1)), 'pending'
+  FROM auth.users u LEFT JOIN profiles p ON p.id = u.id
+ WHERE p.id IS NULL
+ON CONFLICT DO NOTHING;
+
 SELECT 'Cập nhật 1.5 xong' AS ket_qua,
        (SELECT count(*) FROM pg_extension WHERE extname = 'pg_cron') AS da_bat_pg_cron;

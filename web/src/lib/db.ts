@@ -233,7 +233,7 @@ export class SupabaseDb implements Db {
       email: usernameToEmail(username), password,
       options: { data: { username: username.trim().toLowerCase(), full_name: fullName } },
     });
-    if (error) throw new Error(error.message.includes('registered') ? 'Tên đăng nhập đã tồn tại' : viError(error.message));
+    if (error) throw new Error(error.message.includes('registered') ? `Tên đăng nhập "${username.trim().toLowerCase()}" đã có tài khoản (có thể đã đăng ký ở lần trước). Hãy đóng cửa sổ này và bấm Đăng nhập; nếu báo chờ duyệt, nhờ Tổng phụ trách duyệt; nếu quên mật khẩu, nhờ Tổng phụ trách đặt lại.` : viError(error.message));
     const needConfirm = !data.session;
     await this.sb.auth.signOut();
     if (needConfirm) throw new Error('Đã tạo tài khoản nhưng máy chủ đang bật "Confirm email". Admin vào Supabase › Authentication › Users › Confirm user cho tài khoản này, và tắt "Confirm email".');
