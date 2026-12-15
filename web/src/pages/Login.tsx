@@ -44,6 +44,7 @@ export default function Login() {
         <p className="mt-1 text-xs text-white/70">{SCHOOL.systemName.toUpperCase()}</p>
         <h1 className="mt-5 text-4xl font-extrabold tracking-tight text-doi-gold">{SCHOOL.appName}</h1>
         {ui.showSlogan && <p className="mt-1 text-sm text-white/90">{SCHOOL.slogan}</p>}
+        <p className="mt-1 text-xs text-white/75">{SCHOOL.responsible}</p>
 
         <form onSubmit={e => { e.preventDefault(); login(); }} className="mt-8 w-full space-y-3 rounded-2xl bg-white p-5 text-left text-slate-800 shadow-xl">
           <label className="fld">Tên đăng nhập<input value={u} onChange={e => setU(e.target.value)} autoCapitalize="none" autoComplete="username" required /></label>

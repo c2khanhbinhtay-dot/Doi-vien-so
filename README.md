@@ -109,3 +109,12 @@ Chạy `supabase/supabase_update_1_6.sql` trong SQL Editor (cài mới thì `sup
 
 ## 13. Máy chủ báo lỗi "Could not find the '…' column … in the schema cache"
 Nghĩa là máy chủ chưa chạy các bản cập nhật. Mở Supabase › **SQL Editor** › New query, dán **toàn bộ** `supabase/supabase_update_tat_ca.sql` (gộp 1.2 → 1.6, chạy lại nhiều lần không sao) › **Run**. Thấy dòng "Đã cập nhật đủ 1.2 → 1.6" là xong; mở lại app.
+
+## 14. Cập nhật 1.7
+Chạy `supabase/supabase_update_tat_ca.sql` (đã gộp 1.2 → 1.7; chạy lại không sao) hoặc riêng `supabase_update_1_7.sql`.
+- **Tài khoản Đã khóa**: không hiện ở các danh sách chọn (GVCN, phân công, thời khóa biểu, ghép tên TKB, nhắc lịch, thông báo). Phiếu, điểm cũ vẫn giữ tên người ghi. Quản trị › Tài khoản có bộ lọc Hoạt động / Chờ duyệt / Đã khóa.
+- **GVCN nhập danh sách lớp**: Lớp của tôi › Học sinh › Tải mẫu trống / Nhập danh sách từ Excel. Cột: Mã số định danh (12 số), Họ và tên, Ngày sinh, Giới tính, Địa chỉ. Trùng mã → cập nhật; mã mới → thêm; học sinh không có trong file giữ nguyên. Mã định danh, ngày sinh, địa chỉ lưu ở bảng bảo mật.
+- **Thời khóa biểu**: ô ghi "Môn - Tên GV" (vd Toán - An).
+  - GVCN: Lớp của tôi › Thời khóa biểu – mẫu 1 lớp (2 trang Sáng, Chiều), chỉ nhập được lớp mình.
+  - Tổng phụ trách: Quản trị › Thời khóa biểu – Mẫu toàn trường (trống / điền sẵn), hoặc file Sáng/Chiều của trường như trước.
+- Màn hình đăng nhập và Trang chủ có dòng "Chịu trách nhiệm nội dung: Bùi Quốc Tuệ".

@@ -31,16 +31,16 @@ const AT_LABEL: Record<ClassAssignment['assignment_type'], string> = { gvcn: 'Ch
 
 function Accounts() {
   const { core } = useApp();
-  const [q, setQ] = useState(''); const [filter, setFilter] = useState<'all' | 'pending'>('all');
+  const [q, setQ] = useState(''); const [filter, setFilter] = useState<'active' | 'pending' | 'disabled' | 'all'>('active');
   const [edit, setEdit] = useState<Profile | null>(null); const [create, setCreate] = useState(false);
   const rolesOf = (id: string) => core.userRoles.filter(r => r.user_id === id).map(r => r.role);
-  const list = core.profiles.filter(p => (filter === 'all' || p.status === 'pending') && (p.full_name + p.username).toLowerCase().includes(q.toLowerCase()));
-  const pendingN = core.profiles.filter(p => p.status === 'pending').length;
+  const list = core.profiles.filter(p => (filter === 'all' || p.status === filter) && (p.full_name + p.username).toLowerCase().includes(q.toLowerCase()));
+  const pendingN = core.profiles.filter(p => p.status === 'pending').length; const lockedN = core.profiles.filter(p => p.status === 'disabled').length; const activeN = core.profiles.length - pendingN - lockedN;
   return (
     <Card title={`${core.profiles.length} tài khoản`} action={<Btn kind="red" onClick={() => setCreate(true)}><Plus className="h-4 w-4" />Tạo tài khoản</Btn>}>
       <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-3"><span className="text-sm font-medium text-slate-600">Excel tài khoản:</span><ExcelIO sheets={['TaiKhoan']} label="tài khoản" /></div>
-      <div className="mb-3 flex flex-wrap gap-2"><input placeholder="Tìm tên…" value={q} onChange={e => setQ(e.target.value)} /><Seg value={filter} onChange={setFilter} options={[['all', 'Tất cả'], ['pending', `Chờ duyệt (${pendingN})`]]} /></div>
-      <p className="mb-3 rounded-lg bg-doi-sky p-2 text-sm text-doi-navy">Tạo tài khoản tại đây (từng người hoặc bằng Excel) – tài khoản được kích hoạt ngay. Người dùng cũng có thể tự bấm “Đăng ký tài khoản”, khi đó Admin duyệt và phân vai trò.</p>
+      <div className="mb-3 flex flex-wrap gap-2"><input placeholder="Tìm tên…" value={q} onChange={e => setQ(e.target.value)} /><Seg value={filter} onChange={setFilter} options={[['active', `Hoạt động (${activeN})`], ['pending', `Chờ duyệt (${pendingN})`], ['disabled', `Đã khóa (${lockedN})`], ['all', 'Tất cả']]} /></div>
+      <p className="mb-3 rounded-lg bg-doi-sky p-2 text-sm text-doi-navy">Tạo tài khoản tại đây (từng người hoặc bằng Excel) – tài khoản được kích hoạt ngay. Người dùng cũng có thể tự bấm “Đăng ký tài khoản”, khi đó Admin duyệt và phân vai trò. Tài khoản <b>Đã khóa</b> không đăng nhập được và không hiện ở các danh sách chọn (phân công, GVCN, thời khóa biểu, nhắc lịch, thông báo); phiếu và điểm cũ vẫn giữ tên người ghi.</p>
       <div className="overflow-x-auto"><table className="tbl">
         <thead><tr><th>Họ tên</th><th>Đăng nhập</th><th>Vai trò</th><th>Phân công</th><th>Trạng thái</th><th /></tr></thead>
         <tbody>{list.map(p => (
@@ -156,7 +156,8 @@ function Classes() {
     const pv = st.length ? await db.list<StudentPrivate>('student_private', { in: { student_id: st.map(x => x.id) } }).catch(() => [] as StudentPrivate[]) : [];
     return { st, pv };
   }, [sel]);
-  const teachers = core.profiles.filter(p => core.userRoles.some(r => r.user_id === p.id && (r.role === 'gvcn' || r.role === 'gvbm')));
+  const teachers = core.profiles.filter(p => p.status === 'active' && core.userRoles.some(r => r.user_id === p.id && (r.role === 'gvcn' || r.role === 'gvbm')));
+  const lockedName = (id: string | null) => { const p = id ? core.profiles.find(x => x.id === id) : undefined; return p && p.status !== 'active' ? p : undefined; };
   const addClass = async () => {
     if (!nc.name.trim() || !core.year) return;
     try { await db.insert('classes', { school_year_id: core.year.id, class_name: nc.name.trim().toUpperCase().replace(/^LỚP\s*/, ''), grade: nc.grade, homeroom_teacher_id: null, active: true }); setNc({ ...nc, name: '' }); await reloadCore(); }
@@ -183,7 +184,7 @@ function Classes() {
         <table className="tbl"><thead><tr><th>Lớp</th><th>GVCN</th><th>Hoạt động</th></tr></thead><tbody>{core.classes.map((c: ClassRow) => (
           <tr key={c.id} className={sel === c.id ? 'bg-doi-sky' : ''} onClick={() => setSel(c.id)}>
             <td className="cursor-pointer font-semibold">{c.class_name}</td>
-            <td><select className="py-1 text-sm" value={c.homeroom_teacher_id ?? ''} onChange={async e => { await db.update('classes', c.id, { homeroom_teacher_id: e.target.value || null }); await reloadCore(); }}><option value="">—</option>{teachers.map(t => <option key={t.id} value={t.id}>{t.full_name}</option>)}</select></td>
+            <td><select className="py-1 text-sm" value={c.homeroom_teacher_id ?? ''} onChange={async e => { await db.update('classes', c.id, { homeroom_teacher_id: e.target.value || null }); await reloadCore(); }}><option value="">—</option>{lockedName(c.homeroom_teacher_id) && <option value={c.homeroom_teacher_id!} disabled>{lockedName(c.homeroom_teacher_id)!.full_name} (đã khóa – chọn GV khác)</option>}{teachers.map(t => <option key={t.id} value={t.id}>{t.full_name}</option>)}</select></td>
             <td><input type="checkbox" checked={c.active} onChange={async () => { await db.update('classes', c.id, { active: !c.active }); await reloadCore(); }} /></td>
           </tr>))}</tbody></table>
         <p className="mt-2 text-xs text-slate-500">Bấm tên lớp để xem học sinh. Đổi GVCN ở đây chỉ đổi người hiển thị; cấp quyền bằng phân công “Chủ nhiệm” trong Tài khoản (hoặc cột GVCN trong file Excel lớp).</p>
@@ -387,7 +388,7 @@ function TimetableAdmin() {
     const g: typeof grid = {}; cur.forEach(x => { g[`${x.session}|${x.weekday}|${x.period_number}`] = { subject_id: x.subject_id, teacher_id: x.teacher_id }; });
     setGrid(g); return cur;
   }, [classId]);
-  const teachers = useMemo(() => core.profiles.filter(p => core.userRoles.some(r => r.user_id === p.id && r.role === 'gvbm')), [core]);
+  const teachers = useMemo(() => core.profiles.filter(p => p.status === 'active' && core.userRoles.some(r => r.user_id === p.id && r.role === 'gvbm')), [core]);
   const save = async () => {
     const today = todayVN(); const from = mondayOf(today) < today ? addDays(mondayOf(today), 7) : today;
     if (!confirm(`TKB mới áp dụng từ ${viDate(from)} (đầu tuần sau). Tiếp tục?`)) return;
@@ -414,7 +415,7 @@ function TimetableAdmin() {
         <tbody>{Array.from({ length: periods }, (_, i) => i + 1).map(p => (
           <tr key={p}><td className="font-semibold">{p}</td>{[1, 2, 3, 4, 5, 6].map(d => { const k = `${ses}|${d}|${p}`; const v = grid[k]; return (
             <td key={d} className="min-w-36"><select className="mb-1 w-full py-1 text-xs" value={v?.subject_id ?? ''} onChange={e => set(k, 'subject_id', e.target.value)}><option value="">— Môn —</option>{core.subjects.map(s => <option key={s.id} value={s.id}>{s.subject_name}</option>)}</select>
-              <select className="w-full py-1 text-xs" value={v?.teacher_id ?? ''} onChange={e => set(k, 'teacher_id', e.target.value)}><option value="">— GV —</option>{teachers.map(t => <option key={t.id} value={t.id}>{t.full_name}</option>)}</select></td>); })}</tr>))}</tbody>
+              <select className="w-full py-1 text-xs" value={v?.teacher_id ?? ''} onChange={e => set(k, 'teacher_id', e.target.value)}><option value="">— GV —</option>{v?.teacher_id && !teachers.some(t => t.id === v.teacher_id) && <option value={v.teacher_id} disabled>{core.profiles.find(p => p.id === v.teacher_id)?.full_name ?? '?'} (đã khóa)</option>}{teachers.map(t => <option key={t.id} value={t.id}>{t.full_name}</option>)}</select></td>); })}</tr>))}</tbody>
       </table></div>}
       <p className="mt-2 text-xs text-slate-500">Hệ thống tự tạo lịch tiết học (trạng thái “chưa chấm”) từ thời khóa biểu – trừ các môn không chấm sổ TDTH (SHDC, SHL). TKB cũ được giữ cho các tuần đã qua.</p>
     </Card>

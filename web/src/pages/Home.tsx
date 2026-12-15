@@ -50,6 +50,7 @@ export default function Home({ go }: { go: (p: PageKey) => void }) {
           <h1 className="mt-1 text-2xl font-bold">{hello}, {session!.profile.full_name}</h1>
           <p className="text-sm text-white/80">{session!.roles.map(r => ROLE_LABEL[r]).join(' • ')}</p>
           {ui.showSlogan && <p className="mt-3 text-xs font-semibold uppercase tracking-widest text-doi-gold">{SCHOOL.slogan}</p>}
+          <p className={`${ui.showSlogan ? 'mt-1' : 'mt-3'} text-xs text-white/80`}>{SCHOOL.responsible}</p>
         </div>
         {bg && (
           <div className="relative order-first min-h-[170px] sm:order-none sm:min-h-[190px]">

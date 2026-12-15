@@ -103,7 +103,7 @@ function GradeModal({ lesson, onClose, onSaved }: { lesson: LessonRecord; onClos
         class_id: lesson.class_id, criterion: c, quantity: qty[c.id], date: lesson.lesson_date, session: lesson.session,
         source: 'gvbm' as const, lesson_record_id: lesson.id, description: `Ghi sổ TDTH tiết ${lesson.period_number}`,
       }));
-      if (items.length) await submitViolations(db, session!.profile.id, core.weeks, items, core.classes);
+      if (items.length) await submitViolations(db, session!.profile.id, core.weeks, items, core.classes, new Set(core.profiles.filter(p => p.status === 'active').map(p => p.id)));
       toast('Đã lưu sổ TDTH'); onSaved();
     } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(false); }
   };

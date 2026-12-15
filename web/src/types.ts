@@ -92,4 +92,4 @@ export interface ScoreSummary {
 }
 
 export interface BonusPoint { id: string; class_id: string; week_start: string; kind: 'dac_thu' | 'cong'; points: number; reason: string | null; created_by: string; created_at: string }
-export interface StudentPrivate { id: string; student_id: string; dob: string | null; address: string | null; phone: string | null }
+export interface StudentPrivate { id: string; student_id: string; dob: string | null; address: string | null; phone: string | null; ma_dinh_danh?: string | null }

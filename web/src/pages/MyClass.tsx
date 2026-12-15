@@ -7,6 +7,7 @@ import { createAppeal, loadPeriod, isLocked } from '../lib/service';
 import { Btn, Card, Empty, Modal, PageHead, Spinner, Stat, StatusBadge, Seg } from '../components/ui';
 import { WeekPicker } from '../components/WeekPicker';
 import { EvidenceThumbs } from './NeNep';
+import { StudentsPanel, ClassTkbPanel } from '../components/ClassPanels';
 import { viDate } from '../lib/dates';
 import { LESSON_STATUS_LABEL, type Appeal, type DisciplineRecord, type LessonRecord, type Week } from '../types';
 
@@ -15,10 +16,12 @@ export default function MyClass() {
   const ids = myClassIds('gvcn', 'bcs');
   const [classId, setClassId] = useState(ids[0] ?? '');
   const [week, setWeek] = useState<Week | null>(currentWeek);
-  const [tab, setTab] = useState<'vp' | 'tiet' | 'gt'>('vp');
+  const [tab, setTab] = useState<'vp' | 'tiet' | 'gt' | 'hs' | 'tkb'>('vp');
   const [appeal, setAppeal] = useState<{ type: 'discipline' | 'lesson'; rec: DisciplineRecord | LessonRecord } | null>(null);
   useEffect(() => { if (!classId && ids[0]) setClassId(ids[0]); }, [ids, classId]);
   const canAppeal = has('gvcn', 'bcs', 'admin');
+  const gvcnIds = myClassIds('gvcn');
+  const isHomeroom = has('admin') || gvcnIds.includes(classId);
 
   const [data, reload] = useLoad(async () => {
     if (!week || !classId) return null;
@@ -48,7 +51,7 @@ export default function MyClass() {
 
   return (
     <div>
-      <PageHead title={`Lớp ${cls?.class_name ?? ''}`} sub={`GVCN: ${core.profiles.find(p => p.id === cls?.homeroom_teacher_id)?.full_name ?? '—'}`} icon={<School className="h-5 w-5" />}
+      <PageHead title={`Lớp ${cls?.class_name ?? ''}`} sub={`GVCN: ${core.profiles.find(p => p.id === cls?.homeroom_teacher_id && p.status === 'active')?.full_name ?? '—'}`} icon={<School className="h-5 w-5" />}
         action={<div className="flex flex-wrap gap-2">
           {ids.length > 1 && <select value={classId} onChange={e => setClassId(e.target.value)}>{ids.map(i => <option key={i} value={i}>{core.classes.find(c => c.id === i)?.class_name}</option>)}</select>}
           <WeekPicker value={week} onChange={setWeek} />
@@ -72,7 +75,9 @@ export default function MyClass() {
               </LineChart>
             </ResponsiveContainer></div>
           </Card>
-          <div className="mt-4"><Seg value={tab} onChange={setTab} options={[['vp', `Vi phạm (${disc.length})`], ['tiet', `Tiết học (${lessons.length})`], ['gt', `Giải trình (${data.appeals.length})`]]} /></div>
+          <div className="mt-4"><Seg value={tab} onChange={setTab} options={[['vp', `Vi phạm (${disc.length})`], ['tiet', `Tiết học (${lessons.length})`], ['gt', `Giải trình (${data.appeals.length})`], ...(isHomeroom ? [['hs', 'Học sinh'], ['tkb', 'Thời khóa biểu']] as [typeof tab, string][] : [])]} /></div>
+          {tab === 'hs' && isHomeroom && <StudentsPanel classId={classId} />}
+          {tab === 'tkb' && isHomeroom && <ClassTkbPanel classId={classId} />}
           <Card className="mt-3">
             {tab === 'vp' && (disc.length === 0 ? <Empty>Tuần này lớp không có ghi nhận vi phạm.</Empty> : (
               <div className="overflow-x-auto"><table className="tbl"><thead><tr><th>Ngày</th><th>Lỗi</th><th className="num">SL</th><th className="num">Trừ</th><th>Trạng thái</th><th /></tr></thead>

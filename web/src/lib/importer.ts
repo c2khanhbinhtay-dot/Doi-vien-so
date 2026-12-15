@@ -25,13 +25,13 @@ export const className = (v: unknown) => String(v ?? '').trim().replace(/^lớp\
 const sessionOf = (v: unknown): Session | null | 'bad' => { const s = norm(v); if (!s) return null; if (['sáng', 'sang', 's'].includes(s)) return 'sang'; if (['chiều', 'chieu', 'c'].includes(s)) return 'chieu'; return 'bad'; };
 const weekdayOf = (v: unknown): number | null | 'bad' => { const s = norm(v).replace(/^thứ\s*/, ''); if (!s) return null; const n = Number(s); if (n >= 2 && n <= 7) return n - 1; if (s === 'cn' || s === 'chủ nhật') return 7; return 'bad'; };
 /** Ngày sinh: dd/mm/yyyy, d/m/yyyy, yyyy-mm-dd hoặc ô ngày của Excel → 'YYYY-MM-DD' */
-function dateOf(v: string): string | null | 'bad' {
+export function dateOf(v: string): string | null | 'bad' {
   const s = v.trim(); if (!s) return null;
   let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if (m) return ok(+m[1], +m[2], +m[3]);
   m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/); if (m) return ok(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[2], +m[1]);
   if (/^\d{5}$/.test(s)) { const d = new Date(Date.UTC(1899, 11, 30) + Number(s) * 86400000); return d.toISOString().slice(0, 10); }
   return 'bad';
-  function ok(y: number, mo: number, d: number) { if (y < 1990 || y > 2030 || mo < 1 || mo > 12 || d < 1 || d > 31) return 'bad' as const; return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`; }
+  function ok(y: number, mo: number, d: number) { if (y < 1990 || y > 2030 || mo < 1 || mo > 12 || d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate()) return 'bad' as const; return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`; }
 }
 const vnDate = (iso: string | null | undefined) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '');
 const cleanPhone = (v: string) => v.replace(/[^\d+]/g, '');
@@ -163,7 +163,7 @@ export interface ImportPlan {
 }
 export const isWarning = (m: string) => /Cảnh báo|vẫn /.test(m);
 
-function cellVal(v: unknown): string {
+export function cellVal(v: unknown): string {
   if (v === null || v === undefined) return '';
   if (v instanceof Date) return `${String(v.getUTCDate()).padStart(2, '0')}/${String(v.getUTCMonth() + 1).padStart(2, '0')}/${v.getUTCFullYear()}`;
   if (typeof v === 'object') {
@@ -208,7 +208,7 @@ export async function parseImport(file: File, core: Core, db: Db, only: SheetKey
     plan.accounts.push({ username: u, full_name: v[0].trim(), password: v[2], roles, phone: v[4] ? cleanPhone(v[4]) : null, short_name: v[5]?.trim() || null, existingId: ex?.id });
   }
   const user = (name: string): { id: string } | undefined => {
-    const u = name.trim().toLowerCase(); const p = core.profiles.find(x => x.username === u);
+    const u = name.trim().toLowerCase(); const p = core.profiles.find(x => x.username === u && x.status === 'active');
     return p ? { id: p.id } : newUsers.has(u) ? { id: `new:${u}` } : undefined;
   };
   const existingClass = new Map(core.classes.map(c => [c.class_name.toUpperCase(), c]));

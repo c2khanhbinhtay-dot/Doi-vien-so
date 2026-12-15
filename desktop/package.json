@@ -1,7 +1,7 @@
 {
   "name": "doi-vien-so",
   "productName": "Doi Vien So",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Quản lý công tác Đội và thi đua – Liên đội Trường THCS 1 Đá Bạc",
   "author": "Lien doi THCS 1 Da Bac",
   "main": "main.js",

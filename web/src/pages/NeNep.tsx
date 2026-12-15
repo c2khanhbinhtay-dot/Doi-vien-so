@@ -115,7 +115,7 @@ function EntryModal({ cls, date, ses, onClose, onSaved }: { cls: ClassRow; date:
       if (items.length) {
         const bad = items.find(i => i.calc.error); if (bad) throw new Error(`${bad.criterion.name}: ${bad.calc.error}`);
         if (needPhoto) throw new Error('Có lỗi cần ảnh minh chứng. Chụp hoặc chọn ảnh trước khi gửi.');
-        const saved = await submitViolations(db, session!.profile.id, core.weeks, items, core.classes);
+        const saved = await submitViolations(db, session!.profile.id, core.weeks, items, core.classes, new Set(core.profiles.filter(p => p.status === 'active').map(p => p.id)));
         for (const f of photos) {
           const path = await db.uploadEvidence(f, f.name);
           await db.insert('evidence', saved.map(s => ({ record_type: 'discipline', record_id: s.id, file_path: path, uploaded_by: session!.profile.id })));

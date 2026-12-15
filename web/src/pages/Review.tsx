@@ -142,7 +142,7 @@ function Fraud() {
     if (!fraud || !base) return;
     setBusy(true);
     try {
-      await submitViolations(db, session!.profile.id, core.weeks, [{ class_id: classId, criterion: fraud, quantity: 1, base_deduction: base.total_deduction, base_record_id: base.id, description: note || `Gian lận liên quan lỗi ngày ${viDate(base.occurrence_date)}`, date: todayVN(), session: 'sang', source: 'admin' }], core.classes);
+      await submitViolations(db, session!.profile.id, core.weeks, [{ class_id: classId, criterion: fraud, quantity: 1, base_deduction: base.total_deduction, base_record_id: base.id, description: note || `Gian lận liên quan lỗi ngày ${viDate(base.occurrence_date)}`, date: todayVN(), session: 'sang', source: 'admin' }], core.classes, new Set(core.profiles.filter(p => p.status === 'active').map(p => p.id)));
       toast('Đã ghi nhận gian lận (chờ xác nhận ở tab Chờ duyệt)'); setBaseId(''); setNote('');
     } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(false); }
   };

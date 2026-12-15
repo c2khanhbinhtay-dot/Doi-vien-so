@@ -48,7 +48,7 @@ export interface NewViolation {
   lesson_record_id?: string | null;
 }
 
-export async function submitViolations(db: Db, userId: string, weeks: Week[], items: NewViolation[], classes: ClassRow[]) {
+export async function submitViolations(db: Db, userId: string, weeks: Week[], items: NewViolation[], classes: ClassRow[], activeIds?: Set<string>) {
   if (!items.length) throw new Error('Chưa chọn lỗi nào');
   if (isLocked(weeks, items[0].date)) throw new Error('Tuần này đã khóa, không thể ghi thêm');
   // Chống trùng: cùng lớp, ngày, buổi, tiêu chí, học sinh (nếu có) và chưa bị bác
@@ -76,7 +76,7 @@ export async function submitViolations(db: Db, userId: string, weeks: Week[], it
   saved.forEach(s => byClass.set(s.class_id, (byClass.get(s.class_id) ?? 0) + 1));
   const notes = [...byClass].map(([cid, cnt]) => {
     const c = classes.find(x => x.id === cid);
-    return c?.homeroom_teacher_id ? { user_id: c.homeroom_teacher_id, title: `Lớp ${c.class_name}: ${cnt} ghi nhận nề nếp mới`, body: `Ngày ${items[0].date}. Vào "Lớp của tôi" để xem và giải trình nếu cần.`, is_read: false } : null;
+    return c?.homeroom_teacher_id && (!activeIds || activeIds.has(c.homeroom_teacher_id)) ? { user_id: c.homeroom_teacher_id, title: `Lớp ${c.class_name}: ${cnt} ghi nhận nề nếp mới`, body: `Ngày ${items[0].date}. Vào "Lớp của tôi" để xem và giải trình nếu cần.`, is_read: false } : null;
   }).filter(Boolean);
   if (notes.length) await db.insert('notifications', notes as object[]).catch(() => undefined);
   return saved;

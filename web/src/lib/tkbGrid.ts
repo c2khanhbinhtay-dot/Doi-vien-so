@@ -57,25 +57,31 @@ function text(v: unknown): string {
   return String(v).trim();
 }
 
-export async function parseGridFiles(files: File[], core: Core): Promise<GridParse> {
+export async function parseGridFiles(files: File[], core: Core, opts: { onlyClass?: string } = {}): Promise<GridParse> {
   const ExcelJS = (await import('exceljs')).default;
   const out: GridParse = { lessons: [], files: [], issues: [], aliases: [] };
   const known = new Set(core.classes.map(c => c.class_name.toUpperCase()));
   for (const f of files) {
     const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await f.arrayBuffer());
-    const ws = wb.worksheets[0];
-    // dòng tiêu đề "Ngày | Tiết | lớp…"
-    let head = 0;
-    for (let r = 1; r <= 15 && !head; r++) if (/^ngày$/i.test(text(ws.getCell(r, 1).value)) && /^tiết$/i.test(text(ws.getCell(r, 2).value))) head = r;
-    if (!head) { out.issues.push({ file: f.name, cell: '', msg: 'Không tìm thấy dòng tiêu đề "Ngày | Tiết | Lớp…"' }); continue; }
-    const top = [1, 2, 3, 4].map(r => text(ws.getCell(r, 1).value)).join(' ');
+    // Mỗi trang tính có dòng tiêu đề "Ngày | Tiết | lớp…" là một bảng TKB (mẫu 1 lớp có 2 trang Sáng, Chiều)
+    const findHead = (ws: import('exceljs').Worksheet) => { for (let r = 1; r <= 15; r++) if (/^ngày$/i.test(text(ws.getCell(r, 1).value)) && /^tiết$/i.test(text(ws.getCell(r, 2).value))) return r; return 0; };
+    const sheets = wb.worksheets.filter(w => findHead(w) > 0);
+    if (!sheets.length) { out.issues.push({ file: f.name, cell: '', msg: 'Không tìm thấy dòng tiêu đề "Ngày | Tiết | Lớp…"' }); continue; }
+    for (const ws of sheets) {
+    const head = findHead(ws);
+    const fname = sheets.length > 1 ? `${f.name} › ${ws.name}` : f.name;
+    const top = [1, 2, 3, 4].map(r => text(ws.getCell(r, 1).value)).join(' ') + ' ' + ws.name;
     const session: Session = /chiều/i.test(top) ? 'chieu' : /sáng/i.test(top) ? 'sang' : (/khối\s*6|6-8/i.test(top) ? 'chieu' : 'sang');
     const dm = top.match(/(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
     const fromDate = dm ? `${dm[3]}-${dm[2].padStart(2, '0')}-${dm[1].padStart(2, '0')}` : null;
     const cols: { c: number; cls: string }[] = [];
     for (let c = 3; c <= ws.columnCount; c++) { const n = className(text(ws.getCell(head, c).value)); if (!n) break; cols.push({ c, cls: n }); }
-    for (const { cls } of cols) if (!known.has(cls)) out.issues.push({ file: f.name, cell: '', msg: `Lớp ${cls} chưa có trong app – các tiết của lớp này bị bỏ qua` });
-    out.files.push({ name: f.name, session, classes: cols.map(x => x.cls), fromDate, title: text(ws.getCell(1, 1).value) });
+    if (opts.onlyClass) {
+      for (const { cls } of cols) if (cls !== opts.onlyClass) out.issues.push({ file: fname, cell: '', msg: `Cảnh báo: bỏ qua cột lớp ${cls} – chỉ nhập thời khóa biểu lớp ${opts.onlyClass}` });
+      if (!cols.some(x => x.cls === opts.onlyClass)) out.issues.push({ file: fname, cell: '', msg: `Trang này không có cột lớp ${opts.onlyClass}` });
+    }
+    for (const { cls } of cols) if (!known.has(cls) && (!opts.onlyClass || cls === opts.onlyClass)) out.issues.push({ file: fname, cell: '', msg: `Lớp ${cls} chưa có trong app – các tiết của lớp này bị bỏ qua` });
+    out.files.push({ name: fname, session, classes: cols.map(x => x.cls).filter(c => !opts.onlyClass || c === opts.onlyClass), fromDate, title: text(ws.getCell(1, 1).value) });
     let day = 0;
     for (let r = head + 1; r <= ws.rowCount; r++) {
       const a = text(ws.getCell(r, 1).value);
@@ -83,19 +89,20 @@ export async function parseGridFiles(files: File[], core: Core): Promise<GridPar
       const p = Number(text(ws.getCell(r, 2).value));
       if (!day || !(p >= 1 && p <= 10)) { if (a && !dmatch) break; continue; }
       for (const { c, cls } of cols) {
-        if (!known.has(cls)) continue;
+        if (!known.has(cls) || (opts.onlyClass && cls !== opts.onlyClass)) continue;
         const raw = text(ws.getCell(r, c).value);
         if (!raw || /^x+$/i.test(raw) || /^[-–]$/.test(raw)) continue;
         const sp = splitCell(raw);
         const addr = `${ws.getColumn(c).letter}${r}`;
-        if (!sp) { out.issues.push({ file: f.name, cell: addr, msg: `Không tách được "${raw}" (cần dạng "Môn - Tên GV")` }); continue; }
-        out.lessons.push({ cls, weekday: day, session, period: p, subject: canonSubject(sp.subject), alias: sp.teacher, raw, file: f.name, row: r });
+        if (!sp) { out.issues.push({ file: fname, cell: addr, msg: `Không tách được "${raw}" (cần dạng "Môn - Tên GV")` }); continue; }
+        out.lessons.push({ cls, weekday: day, session, period: p, subject: canonSubject(sp.subject), alias: sp.teacher, raw, file: fname, row: r });
       }
     }
   }
+  }
   // Tên giáo viên → tài khoản (theo "Tên trong TKB", rồi theo tên gọi cuối họ tên nếu duy nhất)
   const byAlias = new Map<string, string>();
-  core.profiles.forEach(p => aliasesOf(p).forEach(a => byAlias.set(aliasKey(a), p.id)));
+  core.profiles.filter(p => p.status === 'active').forEach(p => aliasesOf(p).forEach(a => byAlias.set(aliasKey(a), p.id)));
   const lastName = new Map<string, string[]>();
   core.profiles.filter(p => p.status === 'active').forEach(p => { const k = aliasKey(p.full_name.split(' ').pop() ?? ''); lastName.set(k, [...(lastName.get(k) ?? []), p.id]); });
   const counts = new Map<string, { alias: string; count: number }>();
@@ -120,11 +127,12 @@ export function suggestUsername(alias: string, taken: Set<string>) {
 }
 
 /** Ghi TKB: thay TKB các lớp có trong file từ ngày `from`; tạo môn mới (SHDC/SHL không chấm điểm) */
-export async function applyGrid(db: Db, core: Core, g: GridParse, aliasToProfile: Map<string, string>, from: string, log: (s: string) => void) {
+export async function applyGrid(db: Db, core: Core, g: GridParse, aliasToProfile: Map<string, string>, from: string, log: (s: string) => void, opts: { classMode?: boolean } = {}) {
   const subjects = await db.list<{ id: string; subject_name: string; graded?: boolean }>('subjects');
   const need = [...new Set(g.lessons.map(l => l.subject))].filter(n => !subjects.some(s => low(s.subject_name) === low(n)));
+  if (need.length && opts.classMode) throw new Error(`Môn chưa có trong danh mục: ${need.join(', ')}. Sửa tên môn trong file hoặc nhờ Tổng phụ trách thêm môn.`);
   if (need.length) { const added = await db.insert<{ id: string; subject_name: string }>('subjects', need.map(subject_name => ({ subject_name, graded: !NO_GRADE_SUBJECTS.includes(subject_name) }))); subjects.push(...added); log(`Thêm ${need.length} môn: ${need.join(', ')}`); }
-  for (const s of subjects) if (NO_GRADE_SUBJECTS.includes(s.subject_name) && s.graded !== false) await db.update('subjects', s.id, { graded: false });
+  if (!opts.classMode) for (const s of subjects) if (NO_GRADE_SUBJECTS.includes(s.subject_name) && s.graded !== false) await db.update('subjects', s.id, { graded: false });
   const sid = (n: string) => subjects.find(s => low(s.subject_name) === low(n))!.id;
   const classId = (n: string) => core.classes.find(c => c.class_name.toUpperCase() === n)!.id;
   const classes = [...new Set(g.lessons.map(l => l.cls))];
@@ -140,9 +148,10 @@ export async function applyGrid(db: Db, core: Core, g: GridParse, aliasToProfile
   // vai trò GVBM cho giáo viên có tiết được chấm
   const graded = new Set(subjects.filter(s => s.graded !== false && !NO_GRADE_SUBJECTS.includes(s.subject_name)).map(s => s.id));
   const teachers = [...new Set(rows.filter(r => graded.has(r.subject_id)).map(r => r.teacher_id))];
-  let nr = 0;
-  for (const t of teachers) if (!core.userRoles.some(r => r.user_id === t && r.role === 'gvbm')) { await db.insert('user_roles', { user_id: t, role: 'gvbm' }); nr++; }
-  if (nr) log(`Thêm vai trò GVBM cho ${nr} giáo viên`);
+  const noRole = teachers.filter(t => !core.userRoles.some(r => r.user_id === t && r.role === 'gvbm'));
+  if (opts.classMode) { if (noRole.length) log(`Lưu ý: ${noRole.map(t => core.profiles.find(p => p.id === t)?.full_name).join(', ')} chưa có vai trò Giáo viên bộ môn – nhờ Tổng phụ trách bổ sung để thầy cô chấm được sổ TDTH`); return; }
+  for (const t of noRole) await db.insert('user_roles', { user_id: t, role: 'gvbm' });
+  if (noRole.length) log(`Thêm vai trò GVBM cho ${noRole.length} giáo viên`);
 }
 
 export function defaultFrom(g: GridParse) {
@@ -189,4 +198,95 @@ export async function exportGrid(core: Core, db: Db, session: Session) {
   wb.calcProperties.fullCalcOnLoad = true;
   const buf = await wb.xlsx.writeBuffer();
   return saveFile(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `TKB_${session === 'sang' ? 'Sang' : 'Chieu'}_${yname}.xlsx`);
+}
+
+// ---------------------------------------------------------------- Mẫu TKB tự tạo (dạng lưới, ô "Môn - Tên GV")
+/** Buổi học chính của lớp: theo TKB hiện có, nếu chưa có thì theo khối (sáng: 7, 9; chiều: 6, 8) */
+export function mainSession(cls: { class_name: string; grade: number }, tts: Timetable[], classId: string): Session {
+  const mine = tts.filter(t => t.class_id === classId);
+  if (mine.length) { const s = mine.filter(t => t.session === 'sang').length; return s >= mine.length - s ? 'sang' : 'chieu'; }
+  return [6, 8].includes(cls.grade) ? 'chieu' : 'sang';
+}
+
+/**
+ * Tải mẫu Excel TKB dạng lưới. classId có giá trị → mẫu 1 lớp (2 trang Sáng, Chiều) cho GVCN;
+ * không có → mẫu toàn trường (trang Sáng: các lớp học sáng, trang Chiều: các lớp học chiều) cho Tổng phụ trách.
+ * withData = điền sẵn TKB đang áp dụng.
+ */
+export async function downloadTkbTemplate(core: Core, db: Db, opts: { classId?: string; withData: boolean }) {
+  const ExcelJS = (await import('exceljs')).default;
+  const wb = new ExcelJS.Workbook(); wb.creator = 'Đội viên số';
+  const today = todayVN();
+  const all = await db.list<Timetable>('timetables');
+  const cur = all.filter(t => !t.effective_to || t.effective_to >= today);
+  const pick = (cid: string, wd: number, ses: Session, per: number) => {
+    const c = cur.filter(x => x.class_id === cid && x.weekday === wd && x.session === ses && x.period_number === per).sort((a, b) => (a.effective_from <= today ? 0 : 1) - (b.effective_from <= today ? 0 : 1));
+    return c[0];
+  };
+  const short = (sid: string) => { const n = core.subjects.find(s => s.id === sid)?.subject_name ?? ''; return SHORT_OF[n] ?? n; };
+  const tname = (pid: string) => { const p = core.profiles.find(x => x.id === pid); return p ? (aliasesOf(p)[0] ?? p.full_name.split(' ').pop()) : ''; };
+  const yname = core.year?.name ?? '';
+  const from = mondayOf(today) < today ? addDays(mondayOf(today), 7) : mondayOf(today);
+  const classes = core.classes.filter(c => c.active).sort((a, b) => a.class_name.localeCompare(b.class_name, 'vi', { numeric: true }));
+  const one = opts.classId ? classes.find(c => c.id === opts.classId) : undefined;
+  if (opts.classId && !one) throw new Error('Không tìm thấy lớp');
+  const plan: { ses: Session; cls: typeof classes }[] = one
+    ? (mainSession(one, cur, one.id) === 'sang' ? ['sang', 'chieu'] as Session[] : ['chieu', 'sang'] as Session[]).map(ses => ({ ses, cls: [one] }))
+    : (['sang', 'chieu'] as Session[]).map(ses => ({ ses, cls: classes.filter(c => mainSession(c, cur, c.id) === ses) }));
+  const thin = { style: 'thin' as const, color: { argb: 'FF9AA5B1' } };
+  const border = { top: thin, left: thin, bottom: thin, right: thin };
+  for (const { ses, cls } of plan) {
+    const ws = wb.addWorksheet(ses === 'sang' ? 'Sáng' : 'Chiều', { views: [{ state: 'frozen', xSplit: 2, ySplit: 5 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1 } });
+    const last = 2 + Math.max(cls.length, 1);
+    const grades = [...new Set(cls.map(c => c.grade))].sort().join('-');
+    ws.getCell(1, 1).value = one ? `THỜI KHÓA BIỂU LỚP ${one.class_name} – NĂM HỌC ${yname}` : `THỜI KHÓA BIỂU KHỐI ${grades || '…'} NĂM HỌC ${yname}`;
+    ws.getCell(2, 1).value = ses === 'sang' ? 'Buổi sáng' : 'Buổi chiều';
+    ws.getCell(3, 1).value = `Áp dụng từ ngày ${from.split('-').reverse().join('-')}`;
+    ws.mergeCells(1, 1, 1, Math.max(last, 6)); ws.mergeCells(2, 1, 2, Math.max(last, 6)); ws.mergeCells(3, 1, 3, Math.max(last, 6));
+    ws.getCell(1, 1).font = { bold: true, size: 14, color: { argb: 'FF17325C' } };
+    ws.getCell(2, 1).font = { bold: true, size: 12, color: { argb: 'FFC92735' } };
+    ws.getCell(3, 1).font = { italic: true };
+    [1, 2, 3].forEach(r => { ws.getCell(r, 1).alignment = { horizontal: 'center' }; });
+    const hr = ws.getRow(5); hr.values = ['Ngày', 'Tiết', ...cls.map(c => c.class_name)];
+    hr.eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF17325C' } }; c.alignment = { horizontal: 'center', vertical: 'middle' }; c.border = border; });
+    hr.height = 22;
+    ws.getColumn(1).width = 9; ws.getColumn(2).width = 6;
+    cls.forEach((_, i) => { ws.getColumn(3 + i).width = one ? 26 : 17; });
+    let r = 6;
+    for (let d = 1; d <= 6; d++) {
+      for (let per = 1; per <= 5; per++, r++) {
+        const row = ws.getRow(r);
+        row.getCell(1).value = `Thứ ${d + 1}`; row.getCell(2).value = String(per);
+        cls.forEach((c, i) => {
+          const t = opts.withData ? pick(c.id, d, ses, per) : undefined;
+          row.getCell(3 + i).value = t ? `${short(t.subject_id)} - ${tname(t.teacher_id)}` : (opts.withData ? 'x' : '');
+        });
+        for (let c = 1; c <= 2 + cls.length; c++) {
+          const cell = row.getCell(c); cell.border = border; cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+          if (d % 2 === 0) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5FB' } };
+        }
+        row.getCell(1).font = { bold: true };
+      }
+      ws.mergeCells(r - 5, 1, r - 1, 1);
+    }
+  }
+  const g = wb.addWorksheet('HuongDan');
+  g.getColumn(1).width = 110;
+  const lines = [
+    'HƯỚNG DẪN NHẬP THỜI KHÓA BIỂU',
+    '',
+    '• Mỗi ô ghi theo dạng  Môn - Tên giáo viên  (có dấu gạch ngang ở giữa). Ví dụ: Toán - An;  Văn - Nhậm;  KHTN Lí - Việt;  AV - Diễm.',
+    '• Tên giáo viên ghi giống tên trên thời khóa biểu của trường (tên gọi hoặc "Tên trong TKB" của tài khoản), ví dụ: An, T.Toàn, C.Việt.',
+    '• Ô bỏ trống hoặc ghi x là không có tiết. SHDC (Sinh hoạt dưới cờ), SHL (Sinh hoạt lớp) được lưu nhưng không chấm sổ TDTH.',
+    '• Môn viết tắt được hiểu: AV = Tiếng Anh, MT = Mĩ thuật, Nhạc = Âm nhạc, TIN = Tin học, TNHN = Trải nghiệm hướng nghiệp, GDTC/TD = Giáo dục thể chất, C.nghệ = Công nghệ, Sử, Địa, GDĐP…',
+    '• KHTN ghi tách: KHTN Sinh, KHTN Lí, KHTN Hóa.',
+    '• Không đổi tên trang (Sáng, Chiều), không xóa dòng tiêu đề "Ngày | Tiết | Lớp", không chèn thêm dòng giữa các tiết.',
+    '• Dòng "Áp dụng từ ngày" (dd-mm-yyyy) là ngày bắt đầu dùng TKB mới; có thể đổi lại khi nhập.',
+    one ? `• Mẫu này dành cho lớp ${one.class_name}: GVCN chỉ nhập được thời khóa biểu của lớp mình chủ nhiệm.` : '• Mẫu toàn trường: trang Sáng gồm các lớp học buổi sáng, trang Chiều gồm các lớp học buổi chiều. Có thể thêm cột lớp ở bên phải.',
+    '• Nhập: ' + (one ? 'Lớp của tôi › Thời khóa biểu › Nhập TKB từ Excel.' : 'Quản trị › Thời khóa biểu › Nhập TKB.'),
+  ];
+  lines.forEach((t, i) => { const c = g.getCell(i + 1, 1); c.value = t; c.alignment = { wrapText: true }; if (i === 0) c.font = { bold: true, size: 13, color: { argb: 'FF17325C' } }; });
+  const buf = await wb.xlsx.writeBuffer();
+  const fname = one ? `Mau_TKB_lop_${one.class_name}.xlsx` : `Mau_TKB_toan_truong${opts.withData ? '' : '_trong'}.xlsx`;
+  return saveFile(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fname);
 }
