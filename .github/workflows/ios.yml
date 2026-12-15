@@ -3,13 +3,15 @@
 name: Dong goi iOS (IPA chua ky)
 on:
   workflow_dispatch:
+    inputs:
+      runner: { description: "Máy macOS (macos-15-intel | macos-15 | macos-14)", default: macos-15-intel }
   push:
     branches: [main]
 permissions:
   contents: write
 jobs:
   ipa:
-    runs-on: macos-15
+    runs-on: ${{ github.event.inputs.runner || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
