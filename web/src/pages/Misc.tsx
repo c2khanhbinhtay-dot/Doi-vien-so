@@ -5,7 +5,7 @@ import { Btn, Card, Empty, Modal, PageHead, Spinner, StatusBadge, Badge, Seg } f
 import { todayVN, viDate, viDateTime } from '../lib/dates';
 import { THEMES, setUi, resetUi, useUi, bannerUrl, hexOf, type FontSize } from '../lib/theme';
 import { compressImage } from '../lib/db';
-import { Palette, Check, RotateCcw, BellRing } from 'lucide-react';
+import { Palette, Check, RotateCcw, BellRing, KeyRound, Copy } from 'lucide-react';
 import { remindEnabled, setRemindEnabled, setupReminders } from '../lib/reminders';
 import { ROLE_LABEL, type Contribution, type Notification, type Plan, type SelfReport as SR } from '../types';
 
@@ -160,6 +160,7 @@ export function AccountPage() {
           </dl>
           <Btn kind="outline" className="mt-4" onClick={async () => { await db.signOut(); setSession(null); }}>Đăng xuất</Btn>
         </Card>
+        <RecoveryCard />
         {session!.roles.includes('gvbm') && <RemindCard />}
         <UiCard />
         <Card title="Đổi mật khẩu">
@@ -225,6 +226,28 @@ function RemindCard() {
     <Card title={<span className="flex items-center gap-2"><BellRing className="h-4 w-4" />Nhắc lịch dạy</span>}>
       <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={on} onChange={e => toggle(e.target.checked)} />Báo các tiết dạy trong ngày lúc <b>06:45</b> (buổi sáng) và <b>12:45</b> (buổi chiều)</label>
       <p className="mt-2 text-xs text-slate-500">Trên điện thoại Android (app cài từ file APK): báo cả khi không mở app – lần đầu hãy bấm “Cho phép” thông báo. Trên máy tính: báo khi app đang chạy (đóng cửa sổ thì app vẫn chạy dưới khay hệ thống). Lịch nhắc tự cập nhật theo thời khóa biểu mới nhất mỗi lần mở app.</p>
+    </Card>
+  );
+}
+
+function RecoveryCard() {
+  const { db, toast } = useApp();
+  const [code, setCode] = useState<string | null>(null);
+  const [st, reload] = useLoad(() => db.rpc<string | null>('my_recovery_status', {}).catch(() => 'err'), []);
+  const make = async () => {
+    if (st && st !== 'err' && !confirm('Tạo mã mới sẽ làm mã cũ hết hiệu lực. Tiếp tục?')) return;
+    try { setCode(await db.rpc<string>('create_recovery_code', {})); reload(); } catch (e) { toast((e as Error).message, 'err'); }
+  };
+  return (
+    <Card title={<span className="flex items-center gap-2"><KeyRound className="h-4 w-4" />Mã khôi phục mật khẩu</span>}>
+      <p className="text-sm text-slate-600">Dùng khi quên mật khẩu: ở màn hình đăng nhập bấm <b>Quên mật khẩu?</b>, nhập tên đăng nhập và mã này để tự đặt mật khẩu mới.</p>
+      <p className="mt-2 text-sm">{st === 'err' ? <span className="text-amber-700">Máy chủ chưa cập nhật chức năng này.</span> : st ? <>Đã có mã (tạo {new Date(st).toLocaleDateString('vi-VN')}).</> : <span className="font-medium text-doi-red">Bạn chưa có mã khôi phục.</span>}</p>
+      {code && <div className="mt-3 rounded-xl border-2 border-dashed border-doi-gold bg-amber-50 p-3 text-center">
+        <p className="text-xs text-amber-800">Ghi lại hoặc chụp màn hình mã này – chỉ hiện MỘT lần:</p>
+        <p className="my-1 font-mono text-2xl font-bold tracking-widest text-doi-navy">{code}</p>
+        <Btn kind="ghost" onClick={async () => { try { await navigator.clipboard.writeText(code); toast('Đã sao chép mã'); } catch { toast('Không sao chép được – hãy ghi lại', 'err'); } }}><Copy className="h-4 w-4" />Sao chép</Btn>
+      </div>}
+      <Btn className="mt-3" kind={st ? 'outline' : 'red'} disabled={st === 'err'} onClick={make}>{st ? 'Tạo mã mới' : 'Tạo mã khôi phục'}</Btn>
     </Card>
   );
 }

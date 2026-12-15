@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Server, UserPlus, LogIn } from 'lucide-react';
+import { Server, UserPlus, LogIn, KeyRound } from 'lucide-react';
+import { Seg } from '../components/ui';
 import { useApp } from '../lib/app';
 import { SCHOOL } from '../config';
 import { Emblem } from '../components/Emblem';
@@ -17,7 +18,7 @@ export default function Login() {
   const { db, setSession, reloadCore } = useApp();
   const [u, setU] = useState(''); const [p, setP] = useState('');
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  const [signup, setSignup] = useState(false); const [server, setServer] = useState(false);
+  const [signup, setSignup] = useState(false); const [server, setServer] = useState(false); const [forgot, setForgot] = useState(false);
   const ui = useUi(); const bg = bannerUrl(ui);
 
   const login = async (user = u, pass = p) => {
@@ -49,6 +50,7 @@ export default function Login() {
           <label className="fld">Mật khẩu<input type="password" value={p} onChange={e => setP(e.target.value)} autoComplete="current-password" required /></label>
           {err && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-doi-red">{err}</p>}
           <Btn kind="red" busy={busy} className="w-full"><LogIn className="h-4 w-4" />Đăng nhập</Btn>
+          <div className="text-center"><button type="button" onClick={() => setForgot(true)} className="inline-flex items-center gap-1 text-sm font-medium text-doi-red hover:underline"><KeyRound className="h-4 w-4" />Quên mật khẩu?</button></div>
           <div className="flex justify-between text-sm">
             <button type="button" onClick={() => setSignup(true)} className="inline-flex items-center gap-1 text-doi-navy hover:underline"><UserPlus className="h-4 w-4" />Đăng ký tài khoản</button>
             <button type="button" onClick={() => setServer(true)} className="inline-flex items-center gap-1 text-slate-500 hover:underline"><Server className="h-4 w-4" />Máy chủ</button>
@@ -72,6 +74,7 @@ export default function Login() {
       </div>
       <SignupModal open={signup} onClose={() => setSignup(false)} />
       <ServerModal open={server} onClose={() => setServer(false)} />
+      {forgot && <ForgotModal onClose={() => setForgot(false)} initialUser={u} />}
     </div>
   );
 }
@@ -120,6 +123,49 @@ function ServerModal({ open, onClose }: { open: boolean; onClose: () => void }) 
         <label className="fld">Project URL<input value={url} onChange={e => setUrl(e.target.value)} placeholder="https://xxxx.supabase.co" /></label>
         <label className="fld">Khóa anon public<textarea rows={3} value={key} onChange={e => setKey(e.target.value)} /></label>
       </div>
+    </Modal>
+  );
+}
+
+function ForgotModal({ onClose, initialUser }: { onClose: () => void; initialUser: string }) {
+  const { db, toast } = useApp();
+  const [mode, setMode] = useState<'code' | 'help'>('code');
+  const [f, setF] = useState({ user: initialUser, code: '', p1: '', p2: '', phone: '', note: '' });
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [done, setDone] = useState('');
+  const submit = async () => {
+    setErr('');
+    const user = f.user.trim().toLowerCase();
+    if (user.length < 3) return setErr('Nhập tên đăng nhập');
+    if (mode === 'code') {
+      if (f.code.replace(/[^A-Za-z0-9]/g, '').length < 10) return setErr('Mã khôi phục gồm 10 ký tự (vd ABCDE-23456)');
+      if (f.p1.length < 6) return setErr('Mật khẩu mới tối thiểu 6 ký tự');
+      if (f.p1 !== f.p2) return setErr('Mật khẩu nhập lại không khớp');
+    } else if (f.phone.replace(/\D/g, '').length < 9) return setErr('Nhập số điện thoại để Tổng phụ trách liên hệ');
+    setBusy(true);
+    try {
+      if (mode === 'code') { await db.rpc('reset_password_with_code', { p_username: user, p_code: f.code, p_new_password: f.p1 }); setDone('Đã đặt lại mật khẩu. Hãy đăng nhập bằng mật khẩu mới, rồi vào Tài khoản tạo mã khôi phục mới (mã cũ đã hết hiệu lực).'); toast('Đã đặt lại mật khẩu'); }
+      else { await db.rpc('request_password_help', { p_username: user, p_phone: f.phone, p_note: f.note || null }); setDone('Đã gửi yêu cầu tới Tổng phụ trách Đội. Thầy/cô sẽ đặt lại mật khẩu và báo cho bạn qua số điện thoại đã nhập.'); }
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open onClose={onClose} title="Quên mật khẩu" footer={done ? <Btn onClick={onClose}>Về đăng nhập</Btn> : <><Btn kind="outline" onClick={onClose}>Hủy</Btn><Btn busy={busy} onClick={submit}>{mode === 'code' ? 'Đặt lại mật khẩu' : 'Gửi yêu cầu'}</Btn></>}>
+      {done ? <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{done}</p> : (
+        <div className="space-y-3">
+          <Seg value={mode} onChange={v => { setMode(v); setErr(''); }} options={[['code', 'Tôi có mã khôi phục'], ['help', 'Nhờ Tổng phụ trách']]} />
+          <label className="fld">Tên đăng nhập<input value={f.user} autoCapitalize="none" onChange={e => setF({ ...f, user: e.target.value })} /></label>
+          {mode === 'code' ? <>
+            <label className="fld">Mã khôi phục<input value={f.code} autoCapitalize="characters" placeholder="ABCDE-23456" onChange={e => setF({ ...f, code: e.target.value.toUpperCase() })} /></label>
+            <label className="fld">Mật khẩu mới<input type="password" value={f.p1} onChange={e => setF({ ...f, p1: e.target.value })} autoComplete="new-password" /></label>
+            <label className="fld">Nhập lại mật khẩu mới<input type="password" value={f.p2} onChange={e => setF({ ...f, p2: e.target.value })} autoComplete="new-password" /></label>
+            <p className="text-xs text-slate-500">Mã khôi phục do bạn tạo trong mục <b>Tài khoản</b> khi còn đăng nhập được. Mỗi mã dùng một lần. Chưa có mã? Chọn “Nhờ Tổng phụ trách”.</p>
+          </> : <>
+            <label className="fld">Số điện thoại liên hệ<input inputMode="tel" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></label>
+            <label className="fld">Ghi chú (không bắt buộc)<input value={f.note} placeholder="vd: GV Toán lớp 7B" onChange={e => setF({ ...f, note: e.target.value })} /></label>
+            <p className="text-xs text-slate-500">Yêu cầu được gửi vào mục Thông báo của Tổng phụ trách Đội. Thầy/cô kiểm tra rồi đặt lại mật khẩu cho bạn.</p>
+          </>}
+          {err && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-doi-red">{err}</p>}
+        </div>
+      )}
     </Modal>
   );
 }

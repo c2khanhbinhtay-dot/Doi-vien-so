@@ -100,3 +100,9 @@ Huy hiệu Đội: `web/public/brand/huy-hieu-doi.png` (cắt từ ảnh nhà tr
 | TC01, TC02, TC08, TC09, TC10, TC12 | Kiểm tra trên PostgreSQL thật với RLS và trigger – đạt |
 | TC11, TC13 | Kiểm tra bằng trình duyệt tự động: tạo nhận xét tuần, xuất Excel/Word/PDF – đạt |
 | TC14 | Năm học cũ giữ nguyên, chọn lại trong *Quản trị › Năm học & tuần* |
+
+## 12. Cập nhật 1.6 – Quên mật khẩu
+Chạy `supabase/supabase_update_1_6.sql` trong SQL Editor (cài mới thì `supabase_setup.sql` đã gồm sẵn).
+- **Tự lấy lại bằng mã khôi phục**: khi còn đăng nhập được, mỗi người vào *Tài khoản & giao diện › Mã khôi phục mật khẩu › Tạo mã* và ghi lại mã (10 ký tự, chỉ hiện 1 lần). Khi quên: màn hình đăng nhập › *Quên mật khẩu?* › nhập tên đăng nhập + mã + mật khẩu mới. Mã dùng 1 lần; sai 5 lần thì khóa 15 phút.
+- **Nhờ Tổng phụ trách**: chưa có mã thì chọn tab này, nhập SĐT; yêu cầu vào mục *Thông báo* của Admin, Admin đặt lại ở *Quản trị › Tài khoản › Phân quyền › Đặt lại mật khẩu*.
+- Không dùng email khôi phục vì tài khoản dùng email nội bộ (tên đăng nhập), không có hộp thư thật.

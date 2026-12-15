@@ -148,6 +148,27 @@ export class LocalDb implements Db {
       if (!pw) throw new Error('Không tìm thấy tài khoản');
       pw.password = a.p_password; this.save(); return true as T;
     }
+    if (fn === 'create_recovery_code') {
+      const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; const b = crypto.getRandomValues(new Uint8Array(10));
+      const v = Array.from(b, x => A[x % 32]).join('');
+      const rec = this.tbl('account_recovery'); const i = rec.findIndex(r => r.user_id === this.userId); if (i >= 0) rec.splice(i, 1);
+      rec.push({ id: uid(), user_id: this.userId, code: v, created_at: nowIso() }); this.save();
+      return `${v.slice(0, 5)}-${v.slice(5)}` as T;
+    }
+    if (fn === 'my_recovery_status') return (this.tbl('account_recovery').find(r => r.user_id === this.userId)?.created_at ?? null) as T;
+    if (fn === 'reset_password_with_code') {
+      const u = String(a.p_username).trim().toLowerCase(); const code = String(a.p_code).toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const p = this.tbl('profiles').find(r => r.username === u); const rec = p && this.tbl('account_recovery').find(r => r.user_id === p.id);
+      if (String(a.p_new_password).length < 6) throw new Error('Mật khẩu mới tối thiểu 6 ký tự');
+      if (!rec || rec.code !== code) throw new Error('Tên đăng nhập hoặc mã khôi phục không đúng');
+      const pw = this.tbl('local_passwords').find(r => r.user_id === p!.id); if (pw) pw.password = a.p_new_password;
+      this.t.account_recovery = this.tbl('account_recovery').filter(r => r !== rec); this.save(); return true as T;
+    }
+    if (fn === 'request_password_help') {
+      const u = String(a.p_username).trim().toLowerCase(); const p = this.tbl('profiles').find(r => r.username === u);
+      if (p) for (const ad of this.tbl('user_roles').filter(r => r.role === 'admin')) this.tbl('notifications').push({ id: uid(), user_id: ad.user_id, title: `Yêu cầu cấp lại mật khẩu: ${u}`, body: `${p.full_name} (${u}) – SĐT nhập: ${a.p_phone ?? ''}${a.p_note ? `\nGhi chú: ${a.p_note}` : ''}\nĐặt lại tại Quản trị › Tài khoản › Phân quyền › Đặt lại mật khẩu.`, is_read: false, created_at: nowIso() });
+      this.save(); return true as T;
+    }
     throw new Error('Hàm không hỗ trợ: ' + fn);
   }
   /** Chỉ chế độ dùng thử */
@@ -200,7 +221,7 @@ export class SupabaseDb implements Db {
   }
   async rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
     const { data, error } = await this.sb.rpc(fn, args);
-    if (error) throw new Error(/function .* does not exist|Could not find the function/i.test(error.message) ? 'Máy chủ chưa có chức năng này – chạy file supabase_update_1_3.sql trong SQL Editor' : viError(error.message));
+    if (error) throw new Error(/function .* does not exist|Could not find the function/i.test(error.message) ? 'Máy chủ chưa có chức năng này – Tổng phụ trách cần chạy các file cập nhật supabase_update_1_3 → 1_6.sql trong SQL Editor' : viError(error.message));
     return data as T;
   }
   async uploadEvidence(file: Blob, name: string) {
