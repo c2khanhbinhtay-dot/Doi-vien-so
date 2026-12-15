@@ -224,7 +224,7 @@ function RemindCard() {
   };
   return (
     <Card title={<span className="flex items-center gap-2"><BellRing className="h-4 w-4" />Nhắc lịch dạy</span>}>
-      <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={on} onChange={e => toggle(e.target.checked)} />Báo các tiết dạy trong ngày lúc <b>06:45</b> (buổi sáng) và <b>12:45</b> (buổi chiều)</label>
+      <label className="flex items-start gap-3 text-sm"><input type="checkbox" className="mt-1" checked={on} onChange={e => toggle(e.target.checked)} /><span>Báo các tiết dạy trong ngày lúc <b>06:45</b> (buổi sáng) và <b>12:45</b> (buổi chiều)</span></label>
       <p className="mt-2 text-xs text-slate-500">Trên điện thoại Android (app cài từ file APK): báo cả khi không mở app – lần đầu hãy bấm “Cho phép” thông báo. Trên máy tính: báo khi app đang chạy (đóng cửa sổ thì app vẫn chạy dưới khay hệ thống). Lịch nhắc tự cập nhật theo thời khóa biểu mới nhất mỗi lần mở app.</p>
     </Card>
   );
