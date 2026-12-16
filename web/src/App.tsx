@@ -20,6 +20,7 @@ import WeeklyReportPage from './pages/WeeklyReport';
 import { SelfReportPage as SelfReport, PlansPage as Plans, FeedbackPage as Feedback, NotificationsPage as Notifications, AccountPage as Account } from './pages/Misc';
 import Admin from './pages/Admin';
 import { setupReminders } from './lib/reminders';
+import { pollNotices, markCatRead, catOf, initNoticeTap } from './lib/notices';
 import { Capacitor } from '@capacitor/core';
 
 export type PageKey = 'home' | 'nenep' | 'tdth' | 'lop' | 'duyet' | 'xephang' | 'nhanxet' | 'tubaocao' | 'kehoach' | 'gopy' | 'thongbao' | 'quantri' | 'taikhoan';
@@ -64,9 +65,25 @@ function Shell() {
     if (Capacitor.isNativePlatform()) import('@capacitor/app').then(({ App }) => App.addListener('resume', run).then(h => { off = () => h.remove(); }));
     return () => off?.();
   }, [db, session, has, core.classes, core.subjects, toast]);
+  const [catUnread, setCatUnread] = useState({ kehoach: 0, gopy: 0 });
   useEffect(() => {
     if (!session) return;
-    db.list<{ is_read: boolean }>('notifications', { eq: { user_id: session.profile.id, is_read: false } }).then(r => setUnread(r.length)).catch(() => undefined);
+    let stop = false; let off: (() => void) | undefined;
+    const run = async () => {
+      try {
+        let rows = await pollNotices(db, session.profile.id);
+        if (page === 'kehoach' || page === 'gopy') { await markCatRead(db, rows, page); rows = rows.filter(r => catOf(r.title) !== page); }
+        if (stop) return;
+        setUnread(rows.length);
+        setCatUnread({ kehoach: rows.filter(r => catOf(r.title) === 'kehoach').length, gopy: rows.filter(r => catOf(r.title) === 'gopy').length });
+      } catch { /* mất mạng: thử lại lần sau */ }
+    };
+    run(); initNoticeTap().catch(() => undefined);
+    const t = setInterval(run, 60_000);
+    const vis = () => { if (document.visibilityState === 'visible') run(); };
+    document.addEventListener('visibilitychange', vis);
+    if (Capacitor.isNativePlatform()) import('@capacitor/app').then(({ App }) => App.addListener('resume', run).then(h => { off = () => h.remove(); }));
+    return () => { stop = true; clearInterval(t); document.removeEventListener('visibilitychange', vis); off?.(); };
   }, [db, session, page]);
 
   if (loading) return <div className="grid h-full place-items-center"><Spinner /></div>;
@@ -86,6 +103,7 @@ function Shell() {
           className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14.5px] font-medium transition [&>svg]:h-5 [&>svg]:w-5 ${page === i.key ? 'bg-white text-doi-navy shadow-sm' : 'text-white/85 hover:bg-white/10'}`}>
           {i.icon}<span className="flex-1">{i.label}</span>
           {i.key === 'thongbao' && unread > 0 && <span className="rounded-full bg-doi-red px-1.5 text-xs text-white">{unread}</span>}
+          {(i.key === 'kehoach' || i.key === 'gopy') && catUnread[i.key] > 0 && <span className="rounded-full bg-doi-gold px-1.5 text-xs font-semibold text-doi-navy">{catUnread[i.key]} mới</span>}
         </button>
       ))}
     </nav>
@@ -127,7 +145,7 @@ function Shell() {
               {i.icon}<span className="max-w-full truncate px-1">{i.label.replace('Sổ theo dõi tiết học', 'Sổ TDTH').replace('Kiểm tra nề nếp', 'Nề nếp').replace('Bảng xếp hạng', 'Xếp hạng').replace('Duyệt & giải trình', 'Duyệt')}</span>
             </button>
           ))}
-          <button onClick={() => setMenu(true)} className="flex flex-col items-center gap-0.5 py-2 text-[10.5px] font-medium text-slate-500"><Menu className="h-5 w-5" />Thêm</button>
+          <button onClick={() => setMenu(true)} className="relative flex flex-col items-center gap-0.5 py-2 text-[10.5px] font-medium text-slate-500"><Menu className="h-5 w-5" />Thêm{catUnread.kehoach + catUnread.gopy > 0 && <span className="absolute right-[30%] top-1.5 h-2.5 w-2.5 rounded-full bg-doi-red" />}</button>
         </nav>
         {menu && (
           <div className="fixed inset-0 z-40 bg-slate-900/40 lg:hidden" onClick={() => setMenu(false)}>

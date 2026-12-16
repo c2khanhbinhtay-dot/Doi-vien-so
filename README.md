@@ -118,3 +118,12 @@ Chạy `supabase/supabase_update_tat_ca.sql` (đã gộp 1.2 → 1.7; chạy l�
   - GVCN: Lớp của tôi › Thời khóa biểu – mẫu 1 lớp (2 trang Sáng, Chiều), chỉ nhập được lớp mình.
   - Tổng phụ trách: Quản trị › Thời khóa biểu – Mẫu toàn trường (trống / điền sẵn), hoặc file Sáng/Chiều của trường như trước.
 - Màn hình đăng nhập và Trang chủ có dòng "Chịu trách nhiệm nội dung: Bùi Quốc Tuệ".
+
+## 15. Cập nhật 1.8
+Chạy `supabase/supabase_update_tat_ca.sql` (gộp 1.2 → 1.8) trong SQL Editor.
+- **Nhập thời khóa biểu có lỗi vẫn nhập được**: app liệt kê cảnh báo (ô không tách được, giáo viên chưa ghép, môn chưa có, GV trùng giờ…) nhưng không chặn; nút "Vẫn nhập N tiết" chỉ nhập các tiết hợp lệ, tiết lỗi để trống. Mỗi tên giáo viên có lựa chọn "Bỏ qua các tiết này".
+- **Thông báo Kế hoạch công tác Đội và Góp ý** (máy chủ tự tạo bằng trigger):
+  - Kế hoạch mới hoặc sửa tên/thời gian/nội dung → báo mọi tài khoản đang hoạt động (đổi tiến độ không báo).
+  - Góp ý mới → báo Tổng phụ trách và Liên đội trưởng; góp ý được trả lời → báo người gửi.
+  - Menu hiện nhãn "N mới" ở Kế hoạch công tác Đội và Góp ý; mở mục thì tự đánh dấu đã đọc.
+  - Báo ra màn hình điện thoại/máy tính (bật/tắt ở mục Thông báo); app kiểm tra thông báo mới mỗi phút và khi mở lại app.

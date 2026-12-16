@@ -6,6 +6,7 @@ import { todayVN, viDate, viDateTime } from '../lib/dates';
 import { THEMES, setUi, resetUi, useUi, bannerUrl, hexOf, type FontSize } from '../lib/theme';
 import { compressImage } from '../lib/db';
 import { Palette, Check, RotateCcw, BellRing, KeyRound, Copy } from 'lucide-react';
+import { sysNoticeEnabled, setSysNotice } from '../lib/notices';
 import { remindEnabled, setRemindEnabled, setupReminders } from '../lib/reminders';
 import { ROLE_LABEL, type Contribution, type Notification, type Plan, type SelfReport as SR } from '../types';
 
@@ -84,6 +85,7 @@ export function PlansPage() {
           <div className="grid grid-cols-2 gap-3"><label className="fld">Từ ngày<input type="date" value={edit.start_date ?? ''} onChange={e => setEdit({ ...edit, start_date: e.target.value })} /></label><label className="fld">Đến ngày<input type="date" value={edit.end_date ?? ''} onChange={e => setEdit({ ...edit, end_date: e.target.value })} /></label></div>
           <label className="fld">Người/bộ phận phụ trách<input value={edit.owner_name ?? ''} onChange={e => setEdit({ ...edit, owner_name: e.target.value })} /></label>
           <label className="fld">Nội dung<textarea rows={4} value={edit.content ?? ''} onChange={e => setEdit({ ...edit, content: e.target.value })} /></label>
+          <p className="rounded-lg bg-doi-sky px-3 py-2 text-xs text-doi-navy">{edit.id ? 'Khi đổi tên, thời gian, người phụ trách hoặc nội dung, app gửi thông báo cập nhật tới mọi tài khoản (chỉ đổi tiến độ thì không báo).' : 'Khi lưu, app gửi thông báo kế hoạch mới tới mọi tài khoản đang hoạt động.'}</p>
           <label className="fld">Tiến độ: {edit.progress ?? 0}%<input type="range" min={0} max={100} step={10} value={edit.progress ?? 0} onChange={e => setEdit({ ...edit, progress: Number(e.target.value) })} className="p-0" /></label>
         </div>}
       </Modal>
@@ -104,7 +106,7 @@ export function FeedbackPage() {
   };
   return (
     <div>
-      <PageHead title="Góp ý" sub="Mọi tài khoản đều có thể góp ý tiêu chí thi đua và phần mềm" icon={<MessageSquareText className="h-5 w-5" />} />
+      <PageHead title="Góp ý" sub="Mọi tài khoản đều có thể góp ý tiêu chí thi đua và phần mềm. Góp ý mới được báo tới Tổng phụ trách Đội; khi có phản hồi, người gửi nhận thông báo." icon={<MessageSquareText className="h-5 w-5" />} />
       <Card className="mb-4">
         <div className="flex flex-wrap gap-2">{CATS.map(c => <button key={c} onClick={() => setF({ ...f, category: c })} className={`rounded-full border px-3 py-1 text-sm ${f.category === c ? 'border-doi-navy bg-doi-navy text-white' : 'bg-white'}`}>{c}</button>)}</div>
         <textarea className="mt-3 w-full" rows={3} value={f.content} onChange={e => setF({ ...f, content: e.target.value })} placeholder="Nội dung góp ý…" />
@@ -124,12 +126,14 @@ export function FeedbackPage() {
 }
 
 export function NotificationsPage({ onRead }: { onRead: () => void }) {
-  const { db, session } = useApp();
+  const { db, session, toast } = useApp();
+  const [sys, setSys] = useState(sysNoticeEnabled());
   const [list, reload] = useLoad(() => db.list<Notification>('notifications', { eq: { user_id: session!.profile.id }, order: ['created_at', false], limit: 100 }), []);
   const readAll = async () => { for (const n of (list ?? []).filter(x => !x.is_read)) await db.update('notifications', n.id, { is_read: true }); onRead(); reload(); };
   return (
     <div>
       <PageHead title="Thông báo" icon={<Bell className="h-5 w-5" />} action={list?.some(n => !n.is_read) && <Btn kind="outline" onClick={readAll}>Đánh dấu đã đọc tất cả</Btn>} />
+      <label className="mb-3 flex items-start gap-2 rounded-xl bg-doi-sky px-3 py-2 text-sm text-doi-navy"><input type="checkbox" className="mt-1" checked={sys} onChange={async e => { const on = e.target.checked; setSys(on); toast(await setSysNotice(on)); }} /><span>Báo ra màn hình điện thoại / máy tính khi có thông báo mới (kế hoạch công tác Đội, góp ý, giải trình…)</span></label>
       {!list ? <Spinner /> : list.length === 0 ? <Empty>Không có thông báo.</Empty> : (
         <Card><ul className="divide-y">{list.map(n => (
           <li key={n.id} className={`flex gap-3 py-3 ${n.is_read ? 'opacity-60' : ''}`}>

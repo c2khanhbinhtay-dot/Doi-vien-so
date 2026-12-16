@@ -129,8 +129,11 @@ export function suggestUsername(alias: string, taken: Set<string>) {
 /** Ghi TKB: thay TKB các lớp có trong file từ ngày `from`; tạo môn mới (SHDC/SHL không chấm điểm) */
 export async function applyGrid(db: Db, core: Core, g: GridParse, aliasToProfile: Map<string, string>, from: string, log: (s: string) => void, opts: { classMode?: boolean } = {}) {
   const subjects = await db.list<{ id: string; subject_name: string; graded?: boolean }>('subjects');
-  const need = [...new Set(g.lessons.map(l => l.subject))].filter(n => !subjects.some(s => low(s.subject_name) === low(n)));
-  if (need.length && opts.classMode) throw new Error(`Môn chưa có trong danh mục: ${need.join(', ')}. Sửa tên môn trong file hoặc nhờ Tổng phụ trách thêm môn.`);
+  // Chỉ nhập các tiết hợp lệ: đã ghép giáo viên; chế độ GVCN thì môn phải có sẵn. Tiết lỗi bị bỏ qua (không chặn).
+  const known = (n: string) => subjects.some(s => low(s.subject_name) === low(n));
+  g = { ...g, lessons: g.lessons.filter(l => aliasToProfile.get(aliasKey(l.alias)) && (!opts.classMode || known(l.subject))) };
+  if (!g.lessons.length) throw new Error('Không có tiết hợp lệ để nhập');
+  const need = [...new Set(g.lessons.map(l => l.subject))].filter(n => !known(n));
   if (need.length) { const added = await db.insert<{ id: string; subject_name: string }>('subjects', need.map(subject_name => ({ subject_name, graded: !NO_GRADE_SUBJECTS.includes(subject_name) }))); subjects.push(...added); log(`Thêm ${need.length} môn: ${need.join(', ')}`); }
   if (!opts.classMode) for (const s of subjects) if (NO_GRADE_SUBJECTS.includes(s.subject_name) && s.graded !== false) await db.update('subjects', s.id, { graded: false });
   const sid = (n: string) => subjects.find(s => low(s.subject_name) === low(n))!.id;

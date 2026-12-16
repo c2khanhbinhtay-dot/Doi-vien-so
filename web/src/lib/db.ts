@@ -68,6 +68,27 @@ export class LocalDb implements Db {
   private save() { try { localStorage.setItem(LS_KEY, JSON.stringify(this.t)); } catch (e) { console.warn('Lưu dữ liệu thất bại', e); } }
   private tbl(name: string) { return (this.t[name] ??= []); }
   setUserId(id: string | null) { this.userId = id; }
+  /** Giống trigger trên máy chủ (cập nhật 1.8): báo kế hoạch mới/sửa và góp ý mới/được phản hồi */
+  private notifyTrigger(table: string, old: Record<string, unknown> | null, r: Record<string, unknown>) {
+    const push = (user_id: unknown, title: string, body: string) => this.tbl('notifications').push({ id: uid(), user_id, title, body, is_read: false, created_at: nowIso() });
+    const active = this.tbl('profiles').filter(p => p.status === 'active');
+    const vd = (d: unknown) => (d ? String(d).split('-').reverse().join('/') : '');
+    if (table === 'plans') {
+      if (old && ['title', 'start_date', 'end_date', 'content', 'owner_name'].every(k => (old[k] ?? null) === (r[k] ?? null))) return;
+      const title = `${old ? 'Kế hoạch cập nhật: ' : 'Kế hoạch mới: '}${String(r.title).slice(0, 200)}`;
+      const body = `Thời gian: ${vd(r.start_date)}${r.end_date ? ` – ${vd(r.end_date)}` : ''}${r.owner_name ? `\nPhụ trách: ${r.owner_name}` : ''}${r.content ? `\n${String(r.content).slice(0, 300)}` : ''}`;
+      active.filter(p => p.id !== this.userId).forEach(p => push(p.id, title, body));
+    }
+    if (table === 'contributions') {
+      if (!old) {
+        const name = this.tbl('profiles').find(p => p.id === r.created_by)?.full_name ?? '';
+        const ids = new Set(this.tbl('user_roles').filter(u => (u.role === 'admin' || u.role === 'ldt') && u.user_id !== r.created_by && active.some(p => p.id === u.user_id)).map(u => u.user_id));
+        ids.forEach(id => push(id, `Góp ý mới: ${r.category}`, `${name}:\n${String(r.content).slice(0, 400)}`));
+      } else if (r.response && r.response !== old.response) {
+        push(r.created_by, 'Góp ý của bạn đã được phản hồi', `Góp ý: ${String(r.content).slice(0, 150)}\nPhản hồi: ${String(r.response).slice(0, 400)}`);
+      }
+    }
+  }
   private log(action: string, table: string, id: string | null, oldData: unknown, newData: unknown) {
     if (table === 'audit_logs' || table === 'notifications') return;
     this.tbl('audit_logs').unshift({ id: uid(), user_id: this.userId, action, table_name: table, record_id: id, old_data: oldData ?? null, new_data: newData ?? null, created_at: nowIso() });
@@ -83,6 +104,7 @@ export class LocalDb implements Db {
     const arr = (Array.isArray(rows) ? rows : [rows]).map(r => ({ id: uid(), created_at: nowIso(), ...r })) as Record<string, unknown>[];
     this.tbl(table).push(...arr);
     arr.forEach(r => this.log('INSERT', table, r.id as string, null, r));
+    arr.forEach(r => this.notifyTrigger(table, null, r));
     this.save();
     return structuredClone(arr) as T[];
   }
@@ -92,6 +114,7 @@ export class LocalDb implements Db {
     const old = { ...row };
     Object.assign(row, patch);
     this.log('UPDATE', table, id, old, row);
+    this.notifyTrigger(table, old, row);
     this.save();
     return structuredClone(row) as T;
   }
