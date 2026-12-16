@@ -127,3 +127,10 @@ Chạy `supabase/supabase_update_tat_ca.sql` (gộp 1.2 → 1.8) trong SQL Edito
   - Góp ý mới → báo Tổng phụ trách và Liên đội trưởng; góp ý được trả lời → báo người gửi.
   - Menu hiện nhãn "N mới" ở Kế hoạch công tác Đội và Góp ý; mở mục thì tự đánh dấu đã đọc.
   - Báo ra màn hình điện thoại/máy tính (bật/tắt ở mục Thông báo); app kiểm tra thông báo mới mỗi phút và khi mở lại app.
+
+## 16. Cập nhật 1.9 – Lịch trực Cờ đỏ theo tuần
+Không cần chạy SQL mới (dùng bảng phân công sẵn có).
+- Quản trị › **Lịch trực Cờ đỏ**: chọn tuần, xem bảng lớp × Thứ 2–7 (ô đỏ nhạt = chưa có người trực).
+- **Xuất lịch tuần này (điền sẵn)** / **Tải mẫu trống**: file Excel hàng = lớp được kiểm tra (kèm cột Buổi), cột = Thứ 2 … Thứ 7, ô ghi tên đăng nhập Cờ đỏ (nhiều người cách nhau dấu phẩy); trang DanhSachCoDo liệt kê tài khoản Cờ đỏ.
+- **Nhập lịch trực từ Excel**: chọn tuần áp dụng (đọc từ dòng "Áp dụng từ ngày" trong file). Lịch mới thay toàn bộ phân công Cờ đỏ từ thứ Hai tuần đó trở đi; các tuần đã qua giữ nguyên. Ô sai tên/lớp chưa có chỉ cảnh báo, không chặn. Tài khoản chưa có vai trò Cờ đỏ được tự thêm vai trò.
+- Muốn kiểm tra một lớp ở buổi khác buổi học: thêm một hàng cho lớp đó với Buổi khác; Cờ đỏ sẽ thấy lớp đó trong danh sách buổi ấy.

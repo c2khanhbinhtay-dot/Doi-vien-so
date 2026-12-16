@@ -28,8 +28,11 @@ export default function NeNep() {
   const classes = useMemo(() => {
     if (isAdmin) return core.classes.filter(c => c.active && studies(c.id));
     const wd = weekday(date);
-    const ids = new Set(core.assignments.filter(a => a.user_id === uidv && a.assignment_type === 'codo' && a.valid_from <= date && (!a.valid_to || a.valid_to >= date) && (a.weekday === null || a.weekday === wd) && (a.session === null || a.session === ses)).map(a => a.class_id));
-    return core.classes.filter(c => ids.has(c.id) && studies(c.id));
+    const mine = core.assignments.filter(a => a.user_id === uidv && a.assignment_type === 'codo' && a.valid_from <= date && (!a.valid_to || a.valid_to >= date) && (a.weekday === null || a.weekday === wd) && (a.session === null || a.session === ses));
+    // Lịch trực ghi rõ buổi (từ Lịch trực Cờ đỏ) thì luôn hiện; phân công "cả hai buổi" thì theo buổi học của lớp
+    const explicit = new Set(mine.filter(a => a.session === ses).map(a => a.class_id));
+    const ids = new Set(mine.map(a => a.class_id));
+    return core.classes.filter(c => ids.has(c.id) && (explicit.has(c.id) || studies(c.id)));
   }, [core, isAdmin, uidv, date, ses, studies]);
 
   const [state, reload] = useLoad(async () => {

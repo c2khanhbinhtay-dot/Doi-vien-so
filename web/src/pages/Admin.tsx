@@ -13,15 +13,16 @@ import { ALL_SHEETS } from '../lib/importer';
 import { ExcelIO } from '../components/ExcelIO';
 import { TkbGridCard, SubjectsCard } from '../components/TkbGrid';
 import { KeyRound } from 'lucide-react';
+import { CodoRosterCard } from '../components/CodoRoster';
 
-type Tab = 'tk' | 'lop' | 'tc' | 'tkb' | 'nam' | 'cfg' | 'xl' | 'log' | 'data';
+type Tab = 'tk' | 'codo' | 'lop' | 'tc' | 'tkb' | 'nam' | 'cfg' | 'xl' | 'log' | 'data';
 export default function Admin() {
   const [tab, setTab] = useState<Tab>('tk');
   return (
     <div>
       <PageHead title="Quản trị hệ thống" icon={<Settings className="h-5 w-5" />} />
-      <div className="overflow-x-auto pb-1"><Seg value={tab} onChange={setTab} options={[['tk', 'Tài khoản'], ['lop', 'Lớp & học sinh'], ['tc', 'Tiêu chí'], ['tkb', 'Thời khóa biểu'], ['nam', 'Năm học & tuần'], ['cfg', 'Cấu hình điểm'], ['xl', 'Nhập Excel'], ['log', 'Nhật ký'], ['data', 'Dữ liệu']]} /></div>
-      <div className="mt-4">{{ tk: <Accounts />, lop: <Classes />, tc: <CriteriaAdmin />, tkb: <TimetableAdmin />, nam: <Years />, cfg: <Config />, xl: <ImportExcel />, log: <Logs />, data: <DataTools /> }[tab]}</div>
+      <div className="overflow-x-auto pb-1"><Seg value={tab} onChange={setTab} options={[['tk', 'Tài khoản'], ['codo', 'Lịch trực Cờ đỏ'], ['lop', 'Lớp & học sinh'], ['tc', 'Tiêu chí'], ['tkb', 'Thời khóa biểu'], ['nam', 'Năm học & tuần'], ['cfg', 'Cấu hình điểm'], ['xl', 'Nhập Excel'], ['log', 'Nhật ký'], ['data', 'Dữ liệu']]} /></div>
+      <div className="mt-4">{{ tk: <Accounts />, codo: <CodoRosterCard />, lop: <Classes />, tc: <CriteriaAdmin />, tkb: <TimetableAdmin />, nam: <Years />, cfg: <Config />, xl: <ImportExcel />, log: <Logs />, data: <DataTools /> }[tab]}</div>
     </div>
   );
 }
